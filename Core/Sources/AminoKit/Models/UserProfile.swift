@@ -22,6 +22,10 @@ public struct UserProfile: Sendable, Hashable, Identifiable, Decodable {
     public var titles: [CustomTitle]
     /// The profile background (extensions.style.backgroundMediaList).
     public var background: URL?
+    /// AltAmino name colour: one colour, or two for a left-to-right gradient. Nil means the default.
+    public var nameStyle: NameStyle?
+    /// AltAmino profile effect (floating particles or an animation) shown on the profile.
+    public var profileEffect: ProfileEffect?
 
     public var id: String { uid }
     public var isOnline: Bool { onlineStatus == 1 }
@@ -31,6 +35,43 @@ public struct UserProfile: Sendable, Hashable, Identifiable, Decodable {
     }
 
     public var communityRole: Role? { ndcId == 0 ? nil : Role(rawValue: role) }
+
+    /// Picked by the user (presets are free, custom colours need Amino+) or given by a community title.
+    public struct NameStyle: Sendable, Hashable, Decodable {
+        /// "#RRGGBB", one or two of them.
+        public var colors: [String]
+        /// "preset", "plus", "community" or "title".
+        public var source: String?
+
+        public var isGradient: Bool { colors.count > 1 }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: AnyKey.self)
+            let colors = (c.value("colors", [String].self) ?? []).filter { $0.hasPrefix("#") && $0.count == 7 }
+            guard !colors.isEmpty else {
+                throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "name style without colours"))
+            }
+            self.colors = Array(colors.prefix(2))
+            source = c.nonEmptyString("source")
+        }
+    }
+
+    public struct ProfileEffect: Sendable, Hashable, Decodable {
+        /// A built-in effect ("confetti", "snow", "sakura", "hearts", "stars", "embers", "bubbles",
+        /// "sparkles", "aurora", "pixels") or a store animation id.
+        public var effectId: String
+        /// Set for store animations.
+        public var animationURL: URL?
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: AnyKey.self)
+            guard let id = c.nonEmptyString("effectId") else {
+                throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "effect without id"))
+            }
+            effectId = id
+            animationURL = c.string("kind") == "animation" ? c.url("url") : nil
+        }
+    }
 
     public struct CustomTitle: Sendable, Hashable, Decodable {
         public var title: String
@@ -88,9 +129,11 @@ public struct UserProfile: Sendable, Hashable, Identifiable, Decodable {
         let extensions = c.object("extensions")
         titles = extensions?.list("customTitles", of: CustomTitle.self) ?? []
         background = extensions?.object("style")?.media("backgroundMediaList").first { $0.url != nil }?.url
+        nameStyle = extensions?.value("altaminoNameStyle", NameStyle.self)
+        profileEffect = extensions?.value("altaminoProfileEffect", ProfileEffect.self)
     }
 
     // Identity is the user in a community; a fresher copy of the same profile replaces the old one.
-    public static func == (a: Self, b: Self) -> Bool { a.uid == b.uid && a.ndcId == b.ndcId && a.nickname == b.nickname && a.icon == b.icon }
+    public static func == (a: Self, b: Self) -> Bool { a.uid == b.uid && a.ndcId == b.ndcId && a.nickname == b.nickname && a.icon == b.icon && a.nameStyle == b.nameStyle }
     public func hash(into h: inout Hasher) { h.combine(uid); h.combine(ndcId) }
 }
