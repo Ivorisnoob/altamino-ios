@@ -10,6 +10,10 @@ public enum CoreEvent: Sendable {
     case sent(ChatMessage)
     /// This app marked a chat read.
     case read(ndcId: Int, threadId: String, at: Date)
+    /// This app changed a chat's settings.
+    case threadChanged(ChatThread)
+    /// This app left a chat.
+    case left(ndcId: Int, threadId: String)
 }
 
 /// Fans events out to every open chat list and chat room on the main actor.

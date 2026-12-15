@@ -24,7 +24,7 @@ public final class ChatRoom {
 
     public let ndcId: Int
     public let threadId: String
-    public private(set) var thread: ChatThread?
+    public internal(set) var thread: ChatThread?
     public private(set) var entries: [Entry] = []
     public private(set) var state: LoadState = .idle
     public private(set) var hasOlder = true

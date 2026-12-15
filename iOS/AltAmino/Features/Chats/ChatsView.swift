@@ -192,6 +192,12 @@ struct ChatRow: View {
                     Text(thread.displayTitle(me: me))
                         .font(.system(size: 16, weight: .bold))
                         .lineLimit(1)
+                    if thread.doNotDisturb {
+                        Image(systemName: "bell.slash.fill").font(.system(size: 11)).foregroundStyle(Theme.tertiaryText)
+                    }
+                    if thread.isPinned {
+                        Image(systemName: "pin.fill").font(.system(size: 11)).foregroundStyle(Theme.tertiaryText)
+                    }
                     Spacer(minLength: 6)
                     Text(TimeText.relative(thread.latestActivityTime))
                         .font(.system(size: 11))

@@ -98,6 +98,20 @@ extension AminoClient {
                                  body: ["type": 0, "inviteeUids": [.string(uid)], "initialMessageContent": .null], key: "thread"))
     }
 
+    public func setDoNotDisturb(_ on: Bool, ndcId: Int, threadId: String) async throws {
+        guard let me = credentials?.uid else { throw AminoError(.notSignedIn, message: "Not signed in") }
+        try await perform(.action(.post, APIPath.scope(ndcId) + "/chat/thread/\(threadId)/member/\(me)/alert", body: ["alertOption": .int(on ? 2 : 1)]))
+    }
+
+    public func setPinned(_ pinned: Bool, ndcId: Int, threadId: String) async throws {
+        try await perform(.action(.post, APIPath.scope(ndcId) + "/chat/thread/\(threadId)/\(pinned ? "pin" : "unpin")", body: [:]))
+    }
+
+    public func leaveChat(ndcId: Int, threadId: String) async throws {
+        guard let me = credentials?.uid else { throw AminoError(.notSignedIn, message: "Not signed in") }
+        try await perform(.action(.delete, APIPath.scope(ndcId) + "/chat/thread/\(threadId)/member/\(me)"))
+    }
+
     public func chatMembers(ndcId: Int, threadId: String, start: Int = 0, size: Int = 100) async throws -> [UserProfile] {
         try await perform(.list(APIPath.scope(ndcId) + "/chat/thread/\(threadId)/member", query: [("start", "\(start)"), ("size", "\(size)"), ("type", "default"), ("cv", "1.2")], key: "memberList"))
     }

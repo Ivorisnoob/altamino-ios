@@ -55,6 +55,7 @@ private struct ChatContent: View {
     /// Hidden until the first page is scrolled to the newest message, so it never flashes the top.
     @State private var positioned = false
     @Environment(\.dismiss) private var dismiss
+    @State private var settings: ChatSettings?
     @FocusState private var inputFocused: Bool
 
     private var thread: ChatThread? { room.thread ?? fallbackThread }
@@ -104,7 +105,9 @@ private struct ChatContent: View {
                 withAnimation(.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
             }
             .safeAreaInset(edge: .top, spacing: 0) {
-                ChatHeader(title: title, onBack: { dismiss() })
+                ChatHeader(title: title, onBack: { dismiss() }, onSettings: room.thread == nil ? nil : {
+                    settings = ChatSettings(session: session, room: room)
+                })
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 ChatInputBar(
@@ -119,6 +122,11 @@ private struct ChatContent: View {
         }
         .task { if room.state == .idle { await room.load() } }
         .toolbar(.hidden, for: .navigationBar)
+        .navigationDestination(item: $settings) { ChatSettingsView(settings: $0) }
+        .onChange(of: settings?.hasLeft) { _, left in
+            // Leaving closes the settings and the chat together.
+            if left == true { settings = nil; dismiss() }
+        }
         .sensoryFeedback(.impact(weight: .light), trigger: sentCount)
     }
 
@@ -192,6 +200,7 @@ private struct ChatContent: View {
 struct ChatHeader: View {
     let title: String
     let onBack: () -> Void
+    var onSettings: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 4) {
@@ -209,11 +218,22 @@ struct ChatHeader: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
+
+            if let onSettings {
+                Button(action: onSettings) {
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 19, weight: .semibold))
+                        .frame(width: 40, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Chat settings")
+            }
         }
         .foregroundStyle(.white)
         .readableOnImages()
         .padding(.leading, 4)
-        .padding(.trailing, 12)
+        .padding(.trailing, 6)
         .frame(height: 50)
         .background(.ultraThinMaterial.opacity(0.85), ignoresSafeAreaEdges: .top)
     }

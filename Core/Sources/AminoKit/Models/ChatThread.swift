@@ -25,6 +25,12 @@ public struct ChatThread: Sendable, Hashable, Identifiable, Decodable {
     public var isMember: Bool
     /// Co-hosts, who get a "Co-host" tag next to their name.
     public var coHostIds: [String]
+    /// Do Not Disturb (the server's alertOption 2).
+    public var doNotDisturb: Bool
+    /// Pinned to the top of "My Chats".
+    public var isPinned: Bool
+    /// Only hosts can talk.
+    public var isViewOnly: Bool
     /// Who sent the last message, when known (from the members summary or a live message).
     public var lastMessageAuthorName: String?
 
@@ -68,6 +74,9 @@ public struct ChatThread: Sendable, Hashable, Identifiable, Decodable {
         background = c.object("extensions")?.value("bm", MediaItem.self)?.url
         isMember = (c.int("membershipStatus") ?? 0) == 1
         coHostIds = c.object("extensions")?.value("coHost", [String].self) ?? []
+        doNotDisturb = c.int("alertOption") == 2
+        isPinned = c.bool("isPinned") ?? false
+        isViewOnly = c.object("extensions")?.bool("viewOnly") ?? false
         if let uid = lastMessage?.uid {
             lastMessageAuthorName = membersSummary.first { $0.uid == uid }?.nickname
                 ?? (host?.uid == uid ? host?.nickname : nil)

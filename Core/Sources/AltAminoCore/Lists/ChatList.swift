@@ -62,6 +62,13 @@ public final class ChatList {
         case .read(let ndc, let threadId, let date):
             guard ndc == ndcId, let index = threads.firstIndex(where: { $0.threadId == threadId }) else { return }
             threads[index].lastReadTime = date
+        case .threadChanged(let thread):
+            guard thread.ndcId == ndcId, let index = threads.firstIndex(where: { $0.threadId == thread.threadId }) else { return }
+            threads[index] = thread
+            keepPinnedFirst()
+        case .left(let ndc, let threadId):
+            guard ndc == ndcId else { return }
+            threads.removeAll { $0.threadId == threadId }
         case .reconnected:
             Task { await load() }
         default:
@@ -81,7 +88,12 @@ public final class ChatList {
         thread.latestActivityTime = message.createdTime
         if message.uid == session.uid { thread.lastReadTime = message.createdTime }
         threads.remove(at: index)
-        threads.insert(thread, at: 0)
+        threads.insert(thread, at: thread.isPinned ? 0 : (threads.firstIndex { !$0.isPinned } ?? threads.count))
+    }
+
+    /// Pinned chats stay above the rest, each group keeping its order.
+    private func keepPinnedFirst() {
+        threads = threads.filter(\.isPinned) + threads.filter { !$0.isPinned }
     }
 
     /// A message arrived for a chat this list doesn't have yet (just invited, or beyond the loaded pages).
