@@ -111,6 +111,12 @@ func line(_ message: ChatMessage) -> String {
             for (name, file) in zip.entries.sorted(by: { $0.key < $1.key }) { print("  \(name)  \(file.count) bytes") }
         }
 
+    case "posts":
+        let page = try await client.latestPosts(ndcId: intArg(0, "ndcId"), size: 5)
+        for p in page.posts {
+            print("\(p.author?.nickname ?? "?"): \(p.title.prefix(40))  ♥\(p.likes) 💬\(p.commentsCount)  cover \(p.cover != nil)  \(PostMarkup.plain(p.content).prefix(50))")
+        }
+
     case "stickers":
         for c in try await client.stickerCollections(ndcId: intArg(0, "ndcId")) {
             print("\(c.name)  \(c.stickers.count) stickers  first \(c.stickers.first?.icon?.absoluteString ?? "-")")

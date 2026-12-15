@@ -1,0 +1,123 @@
+import AminoKit
+import Foundation
+import Observation
+
+/// A community's newest posts, paged.
+@MainActor
+@Observable
+public final class PostFeed {
+    public let ndcId: Int
+    public private(set) var posts: [Post] = []
+    public private(set) var state: LoadState = .idle
+    public private(set) var hasMore = true
+    @ObservationIgnored private var nextToken: String?
+    @ObservationIgnored private let session: AminoSession
+
+    public init(session: AminoSession, ndcId: Int) {
+        self.session = session
+        self.ndcId = ndcId
+    }
+
+    public func load() async {
+        guard !state.isLoading else { return }
+        state = .loading
+        do {
+            let page = try await session.client.latestPosts(ndcId: ndcId)
+            posts = page.posts
+            nextToken = page.nextPageToken
+            hasMore = page.nextPageToken != nil && !page.posts.isEmpty
+            state = .loaded
+        } catch {
+            state = .failed(.wrap(error))
+        }
+    }
+
+    public func loadMore() async {
+        guard hasMore, state == .loaded, let token = nextToken else { return }
+        state = .loading
+        do {
+            let page = try await session.client.latestPosts(ndcId: ndcId, pageToken: token)
+            let known = Set(posts.map(\.id))
+            posts += page.posts.filter { !known.contains($0.id) }
+            nextToken = page.nextPageToken
+            hasMore = page.nextPageToken != nil && !page.posts.isEmpty
+            state = .loaded
+        } catch {
+            state = .loaded
+        }
+    }
+
+    /// Keeps the feed in step with changes made on the post's own screen.
+    public func update(_ post: Post) {
+        if let index = posts.firstIndex(where: { $0.id == post.id }) { posts[index] = post }
+    }
+}
+
+/// One post with its comments; likes and comments apply at once.
+@MainActor
+@Observable
+public final class PostModel {
+    public private(set) var post: Post
+    public private(set) var comments: [Comment] = []
+    public private(set) var commentsState: LoadState = .idle
+    public private(set) var canLoadMoreComments = true
+    public var actionError: AminoError?
+    @ObservationIgnored private let session: AminoSession
+    private static let pageSize = 25
+
+    public init(session: AminoSession, post: Post) {
+        self.session = session
+        self.post = post
+    }
+
+    public func load() async {
+        async let fresh = try? session.client.post(ndcId: post.ndcId, blogId: post.blogId)
+        await loadComments()
+        if let fresh = await fresh { post = fresh }
+    }
+
+    public func loadComments(more: Bool = false) async {
+        guard !commentsState.isLoading, !more || canLoadMoreComments else { return }
+        commentsState = .loading
+        do {
+            let page = try await session.client.postComments(ndcId: post.ndcId, blogId: post.blogId, start: more ? comments.count : 0, size: Self.pageSize)
+            if more {
+                let known = Set(comments.map(\.id))
+                comments += page.filter { !known.contains($0.id) }
+            } else {
+                comments = page
+            }
+            canLoadMoreComments = page.count == Self.pageSize
+            commentsState = .loaded
+        } catch {
+            commentsState = .failed(.wrap(error))
+        }
+    }
+
+    public func toggleLike() async {
+        let before = post
+        post.isLiked.toggle()
+        post.likes += post.isLiked ? 1 : -1
+        do {
+            try await session.client.setPostLiked(post.isLiked, ndcId: post.ndcId, blogId: post.blogId)
+        } catch {
+            post = before
+            actionError = .wrap(error)
+        }
+    }
+
+    @discardableResult
+    public func comment(_ text: String) async -> Bool {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return false }
+        do {
+            let comment = try await session.client.commentOnPost(text, ndcId: post.ndcId, blogId: post.blogId)
+            comments.insert(comment, at: 0)
+            post.commentsCount += 1
+            return true
+        } catch {
+            actionError = .wrap(error)
+            return false
+        }
+    }
+}

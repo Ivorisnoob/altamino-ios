@@ -8,14 +8,15 @@ struct CommunityHomeView: View {
     @Environment(\.dismiss) private var dismiss
     let community: Community
 
-    @State private var tab: Tab = .myChats
+    @State private var tab: Tab = .posts
+    @State private var feed: PostFeed?
     @State private var publicChats: [ChatThread] = []
     @State private var publicState: LoadState = .idle
     @State private var isJoining = false
     @State private var confirmLeave = false
     @State private var error: String?
 
-    enum Tab: Hashable { case myChats, publicChats }
+    enum Tab: Hashable { case posts, myChats, publicChats }
 
     private var joined: Bool { inbox.isJoined(community.ndcId) }
 
@@ -23,7 +24,8 @@ struct CommunityHomeView: View {
         ScrollView {
             VStack(spacing: 0) {
                 header
-                Picker("Chats", selection: $tab) {
+                Picker("Show", selection: $tab) {
+                    Text("Posts").tag(Tab.posts)
                     if joined { Text("My Chats").tag(Tab.myChats) }
                     Text("Public Chats").tag(Tab.publicChats)
                 }
@@ -31,7 +33,9 @@ struct CommunityHomeView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
 
-                if tab == .myChats && joined {
+                if tab == .posts {
+                    posts
+                } else if tab == .myChats && joined {
                     let list = inbox.list(for: community.ndcId)
                     threadRows(list.threads, isLoading: list.state.isLoading, empty: "You haven't joined any chats here yet.")
                         .task { if list.state == .idle { await list.load() } }
@@ -48,15 +52,18 @@ struct CommunityHomeView: View {
         .overlay(alignment: .top) { topBar }
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
-        .onAppear { if !joined { tab = .publicChats } }
+        .onAppear { if feed == nil { feed = PostFeed(session: session, ndcId: community.ndcId) } }
         .refreshable {
-            if joined { await inbox.list(for: community.ndcId).load() }
-            await loadPublic(force: true)
+            switch tab {
+            case .posts: await feed?.load()
+            case .myChats: await inbox.list(for: community.ndcId).load()
+            case .publicChats: await loadPublic(force: true)
+            }
         }
         .confirmationDialog("Leave \(community.name)?", isPresented: $confirmLeave, titleVisibility: .visible) {
             Button("Leave Community", role: .destructive) {
                 Task {
-                    do { try await inbox.leave(community.ndcId); tab = .publicChats } catch { self.error = AminoError.wrap(error).message }
+                    do { try await inbox.leave(community.ndcId); tab = .posts } catch { self.error = AminoError.wrap(error).message }
                 }
             }
         }
@@ -150,6 +157,28 @@ struct CommunityHomeView: View {
                 }
             }
             .padding(.horizontal, 16)
+        }
+    }
+
+    @ViewBuilder private var posts: some View {
+        if let feed {
+            LazyVStack(spacing: 12) {
+                ForEach(feed.posts) { post in
+                    NavigationLink(value: PostRoute(post: post)) { PostRow(post: post) }
+                        .buttonStyle(PressableStyle())
+                        .onAppear { if post.id == feed.posts.last?.id { Task { await feed.loadMore() } } }
+                }
+                if feed.posts.isEmpty {
+                    Group {
+                        if feed.state.isLoading || feed.state == .idle { ProgressView() }
+                        else { Text(feed.state.error?.message ?? "No posts yet.").foregroundStyle(Theme.secondaryText) }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 40)
+                }
+            }
+            .padding(.horizontal, 16)
+            .task { if feed.state == .idle { await feed.load() } }
         }
     }
 

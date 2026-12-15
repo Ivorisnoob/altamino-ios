@@ -402,6 +402,7 @@ struct WallCommentRow: View {
     let comment: Comment
     let ndcId: Int
     let isProfileOwner: Bool
+    var canLike = true
     let onLike: () -> Void
 
     var body: some View {
@@ -436,6 +437,7 @@ struct WallCommentRow: View {
                 HStack(spacing: 16) {
                     Text(TimeText.relative(comment.createdTime))
                         .foregroundStyle(Theme.tertiaryText)
+                    if canLike {
                     Button(action: onLike) {
                         HStack(spacing: 4) {
                             Image(systemName: comment.isLiked ? "heart.fill" : "heart")
@@ -448,6 +450,7 @@ struct WallCommentRow: View {
                     }
                     .buttonStyle(.plain)
                     .sensoryFeedback(.selection, trigger: comment.isLiked)
+                    }
                 }
                 .font(.system(size: 12, weight: .semibold))
                 .padding(.top, 2)

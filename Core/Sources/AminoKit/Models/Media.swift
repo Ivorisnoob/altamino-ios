@@ -5,6 +5,8 @@ public struct MediaItem: Sendable, Hashable, Decodable {
     public var type: Int
     public var url: URL?
     public var caption: String?
+    /// The name posts use to place it in their text: [IMG=key].
+    public var key: String?
 
     public init(type: Int = 100, url: URL?, caption: String? = nil) {
         self.type = type
@@ -19,6 +21,7 @@ public struct MediaItem: Sendable, Hashable, Decodable {
         type = items.first?.int ?? 100
         url = items.count > 1 ? items[1].string.flatMap { $0.isEmpty ? nil : URL(string: $0) } : nil
         caption = items.count > 2 ? items[2].string : nil
+        key = items.count > 3 ? items[3].string : nil
     }
 
     public var isImage: Bool { type == 100 }

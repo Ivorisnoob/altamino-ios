@@ -54,6 +54,9 @@ private struct ChatContent: View {
     @State private var replyingTo: ChatMessage?
     @State private var atBottom = true
     @State private var sentCount = 0
+    /// Messages that arrived while scrolled up.
+    @State private var unseen = 0
+    @State private var highlighted: String?
     /// Hidden until the first page is scrolled to the newest message, so it never flashes the top.
     @State private var positioned = false
     @Environment(\.dismiss) private var dismiss
@@ -80,7 +83,7 @@ private struct ChatContent: View {
                     }
                     Color.clear.frame(height: 6)
                         .id("bottom")
-                        .onAppear { atBottom = true }
+                        .onAppear { atBottom = true; unseen = 0 }
                         .onDisappear { atBottom = false }
                 }
             }
@@ -104,8 +107,42 @@ private struct ChatContent: View {
             }
             .onChange(of: room.entries.last?.id) { _, _ in
                 guard positioned else { return }
-                guard atBottom || room.entries.last?.message.uid == session.uid else { return }
+                guard atBottom || room.entries.last?.message.uid == session.uid else {
+                    unseen += 1
+                    return
+                }
                 withAnimation(.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if !atBottom && positioned {
+                    Button {
+                        withAnimation(.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
+                    } label: {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 16, weight: .bold))
+                            .frame(width: 40, height: 40)
+                            .background(.ultraThinMaterial, in: Circle())
+                            .overlay(alignment: .topTrailing) {
+                                if unseen > 0 {
+                                    Text("\(min(unseen, 99))")
+                                        .font(.system(size: 11, weight: .bold))
+                                        .frame(minWidth: 18, minHeight: 18)
+                                        .background(Theme.unreadRed, in: Capsule())
+                                        .offset(x: 4, y: -4)
+                                }
+                            }
+                    }
+                    .buttonStyle(.plain)
+                    .padding(14)
+                    .transition(.scale.combined(with: .opacity))
+                    .accessibilityLabel("Jump to newest")
+                }
+            }
+            .animation(.snappy, value: atBottom)
+            .onChange(of: highlighted) { _, id in
+                guard let id else { return }
+                withAnimation(.snappy) { proxy.scrollTo(id, anchor: .center) }
+                Task { try? await Task.sleep(for: .seconds(1.2)); withAnimation { highlighted = nil } }
             }
             .safeAreaInset(edge: .top, spacing: 0) {
                 ChatHeader(title: title, onBack: { dismiss() }, onSettings: room.thread == nil ? nil : {
@@ -177,6 +214,10 @@ private struct ChatContent: View {
             MessageRow(
                 model: model,
                 thread: thread,
+                isHighlighted: highlighted == model.id,
+                onQuoteTap: { messageId in
+                    if let entry = room.entries.first(where: { $0.message.messageId == messageId }) { highlighted = entry.id }
+                },
                 onRetry: { Task { await room.retry(model.entry) } },
                 onDiscard: { room.discard(model.entry) },
                 onReply: {

@@ -133,6 +133,37 @@ extension AminoClient {
         try await perform(.action(.post, APIPath.scope(ndcId) + "/notification/checked", body: [:]))
     }
 
+    // MARK: Posts
+
+    /// The newest posts in a community.
+    public func latestPosts(ndcId: Int, pageToken: String? = nil, size: Int = 25) async throws -> PostPage {
+        var query = [("pagingType", "t"), ("size", "\(size)")]
+        if let pageToken { query.append(("pageToken", pageToken)) }
+        return try await perform(.whole("/x\(ndcId)/s/feed/blog-all", query: query))
+    }
+
+    public func post(ndcId: Int, blogId: String) async throws -> Post {
+        try await perform(.field("/x\(ndcId)/s/blog/\(blogId)", key: "blog"))
+    }
+
+    public func setPostLiked(_ liked: Bool, ndcId: Int, blogId: String) async throws {
+        let path = "/x\(ndcId)/s/blog/\(blogId)/vote"
+        if liked {
+            try await perform(.action(.post, path, body: ["value": 4, "eventSource": "PostDetailView"]))
+        } else {
+            try await perform(.action(.delete, path))
+        }
+    }
+
+    public func postComments(ndcId: Int, blogId: String, start: Int = 0, size: Int = 25) async throws -> [Comment] {
+        try await perform(.list("/x\(ndcId)/s/blog/\(blogId)/comment", query: [("sort", "newest"), ("start", "\(start)"), ("size", "\(size)")], key: "commentList"))
+    }
+
+    public func commentOnPost(_ text: String, ndcId: Int, blogId: String) async throws -> Comment {
+        try await perform(.field("/x\(ndcId)/s/blog/\(blogId)/comment", method: .post,
+                                 body: ["content": .string(text), "mediaList": [], "eventSource": "PostDetailView"], key: "comment"))
+    }
+
     // MARK: Chats
 
     /// Chats the user is in, most recently active first. ndcId 0 gives global chats.

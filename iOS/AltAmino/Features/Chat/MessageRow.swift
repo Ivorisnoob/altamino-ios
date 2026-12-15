@@ -4,6 +4,8 @@ import SwiftUI
 struct MessageRow: View {
     let model: MessageRowModel
     let thread: ChatThread?
+    var isHighlighted = false
+    var onQuoteTap: (String) -> Void = { _ in }
     var onRetry: () -> Void = {}
     var onDiscard: () -> Void = {}
     var onReply: () -> Void = {}
@@ -41,6 +43,7 @@ struct MessageRow: View {
         }
         .padding(.horizontal, 10)
         .padding(.top, model.showsAvatar ? 8 : 2)
+        .background(isHighlighted ? Theme.accent.opacity(0.18) : .clear)
         .contextMenu {
             if model.entry.delivery == .sent {
                 ControlGroup {
@@ -158,7 +161,10 @@ struct MessageRow: View {
         let onDark = skin.map { $0.textIsLight } ?? model.isMine
         return bubbleShell {
             VStack(alignment: .leading, spacing: 6) {
-                if let reply = model.message.replyTo { ReplyQuote(reply: reply, onDark: onDark) }
+                if let reply = model.message.replyTo {
+                    ReplyQuote(reply: reply, onDark: onDark)
+                        .onTapGesture { if let id = reply.messageId { onQuoteTap(id) } }
+                }
                 LinkedText(text: text, color: skin?.textColor ?? (model.isMine ? .white : .black))
             }
         }

@@ -74,6 +74,9 @@ extension View {
         .navigationDestination(for: PeopleRoute.self) { route in
             PeopleListView(route: route)
         }
+        .navigationDestination(for: PostRoute.self) { route in
+            PostDetailView(route: route)
+        }
         .navigationDestination(for: ProfileRoute.self) { route in
             ProfileView(route: route)
         }
