@@ -63,7 +63,7 @@ enum ChatLayout {
         let name = message.author?.nickname ?? "Someone"
         if message.isHidden { return "This message was removed." }
         switch message.type {
-        case 0, 3, 4: return nil
+        case 0, 2, 3, 4: return nil
         case 100: return message.content ?? "This message was removed."
         case 101: return "\(name) joined the conversation."
         case 102: return "\(name) left the conversation."

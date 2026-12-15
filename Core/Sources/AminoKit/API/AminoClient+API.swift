@@ -76,6 +76,28 @@ extension AminoClient {
         }
     }
 
+    /// Communities matching a search.
+    public func searchCommunities(_ query: String, start: Int = 0, size: Int = 25) async throws -> [Community] {
+        try await perform(.list("/g/s/community/search", query: [("q", query), ("language", "en"), ("start", "\(start)"), ("size", "\(size)")], key: "communityList"))
+    }
+
+    public func joinCommunity(_ ndcId: Int) async throws {
+        try await perform(.action(.post, "/x\(ndcId)/s/community/join", body: [:]))
+    }
+
+    public func leaveCommunity(_ ndcId: Int) async throws {
+        try await perform(.action(.post, "/x\(ndcId)/s/community/leave", body: [:]))
+    }
+
+    /// Notifications, globally (ndcId 0) or in one community.
+    public func notifications(ndcId: Int = 0, start: Int = 0, size: Int = 25) async throws -> [AppNotification] {
+        try await perform(.list(APIPath.scope(ndcId) + "/notification", query: [("start", "\(start)"), ("size", "\(size)")], key: "notificationList"))
+    }
+
+    public func markNotificationsChecked(ndcId: Int = 0) async throws {
+        try await perform(.action(.post, APIPath.scope(ndcId) + "/notification/checked", body: [:]))
+    }
+
     // MARK: Chats
 
     /// Chats the user is in, most recently active first. ndcId 0 gives global chats.
@@ -142,6 +164,58 @@ extension AminoClient {
         ]
         if let replyMessageId { body["replyMessageId"] = .string(replyMessageId) }
         return try await perform(.field(APIPath.scope(ndcId) + "/chat/thread/\(threadId)/message", method: .post, body: body, key: "message"))
+    }
+
+    /// Sends text, a photo, a sticker or a voice note and returns the server's copy.
+    public func send(
+        _ content: OutgoingContent, ndcId: Int, threadId: String, clientRefId: Int, replyTo replyMessageId: String? = nil
+    ) async throws -> ChatMessage {
+        if case .text(let text) = content {
+            return try await sendText(text, ndcId: ndcId, threadId: threadId, clientRefId: clientRefId, replyTo: replyMessageId)
+        }
+        var body: [String: JSONValue] = ["clientRefId": .int(clientRefId), "attachedObject": nil]
+        switch content {
+        case .text:
+            break
+        case .image(let data):
+            body["type"] = 0
+            body["mediaType"] = 100
+            body["mediaUploadValue"] = .string(data.base64EncodedString())
+            body["mediaUploadValueContentType"] = "image/jpg"
+            body["mediaUhqEnabled"] = true
+        case .sticker(let sticker):
+            body["type"] = 3
+            body["stickerId"] = .string(sticker.stickerId)
+        case .voice(let data, _):
+            body["type"] = 2
+            body["mediaType"] = 110
+            body["mediaUploadValue"] = .string(data.base64EncodedString())
+            body["mediaUploadValueContentType"] = "audio/aac"
+        }
+        if let replyMessageId { body["replyMessageId"] = .string(replyMessageId) }
+        return try await perform(.field(APIPath.scope(ndcId) + "/chat/thread/\(threadId)/message", method: .post, body: body, key: "message"))
+    }
+
+    /// Deletes one of your own messages.
+    public func deleteMessage(ndcId: Int, threadId: String, messageId: String) async throws {
+        try await perform(.action(.delete, APIPath.scope(ndcId) + "/chat/thread/\(threadId)/message/\(messageId)"))
+    }
+
+    /// Adds an emoji reaction (or removes it with `add: false`) and returns the message's reactions after the change.
+    public func react(_ emoji: String, add: Bool, ndcId: Int, threadId: String, messageId: String) async throws -> [ChatMessage.Reaction] {
+        let path = APIPath.scope(ndcId) + "/chat/thread/\(threadId)/message/\(messageId)/reaction"
+        let key = "emoji:\(emoji)".addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        let endpoint: Endpoint<[ChatMessage.Reaction]> = add
+            ? .list(path, method: .post, body: ["kind": "emoji", "value": .string(emoji)], key: "reactionList")
+            : .list(path + "/" + key, method: .delete, key: "reactionList")
+        return try await perform(endpoint)
+    }
+
+    /// Sticker packs the user has turned on, with their stickers.
+    public func stickerCollections(ndcId: Int) async throws -> [StickerCollection] {
+        try await perform(.list(APIPath.scope(ndcId) + "/sticker-collection",
+                                query: [("type", "my-active-collection"), ("includeStickers", "true"), ("start", "0"), ("size", "50")],
+                                key: "stickerCollectionList"))
     }
 
     /// Marks a chat read up to `message`.

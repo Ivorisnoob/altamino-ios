@@ -59,9 +59,10 @@ extension Endpoint where Response: Decodable {
 extension Endpoint {
     /// Reads a list field, skipping entries that don't decode.
     public static func list<Item: Decodable & Sendable>(
-        _ path: String, query: [(String, String)] = [], requiresSession: Bool = true, key: String
+        _ path: String, method: Method = .get, query: [(String, String)] = [], body: [String: JSONValue]? = nil,
+        requiresSession: Bool = true, key: String
     ) -> Endpoint where Response == [Item] {
-        Endpoint(.get, path, query: query, requiresSession: requiresSession) { data in
+        Endpoint(method, path, query: query, body: method == .post ? (body ?? [:]) : body, requiresSession: requiresSession) { data in
             try ResponseReader.decode(data).list(key, of: Item.self)
         }
     }

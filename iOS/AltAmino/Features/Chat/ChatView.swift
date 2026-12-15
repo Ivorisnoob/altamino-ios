@@ -1,4 +1,6 @@
 import AltAminoCore
+import ImageIO
+import PhotosUI
 import SwiftUI
 
 /// An open chat: the chat's background, its messages, and the message bar.
@@ -56,6 +58,7 @@ private struct ChatContent: View {
     @State private var positioned = false
     @Environment(\.dismiss) private var dismiss
     @State private var settings: ChatSettings?
+    @State private var stickers: StickerLibrary?
     @FocusState private var inputFocused: Bool
 
     private var thread: ChatThread? { room.thread ?? fallbackThread }
@@ -115,7 +118,9 @@ private struct ChatContent: View {
                     replyingTo: $replyingTo,
                     typingNames: room.typingUsers.map(\.nickname),
                     focused: $inputFocused,
+                    stickers: stickerLibrary,
                     onTyping: { room.userIsTyping() },
+                    onSendText: send,
                     onSend: send
                 )
             }
@@ -173,9 +178,25 @@ private struct ChatContent: View {
                 onReply: {
                     replyingTo = model.message
                     inputFocused = true
-                }
+                },
+                onReact: { emoji in Task { await room.toggleReaction(emoji, on: model.entry) } },
+                onDelete: { Task { try? await room.delete(model.entry) } }
             )
         }
+    }
+
+    private var stickerLibrary: StickerLibrary {
+        if let stickers { return stickers }
+        let library = StickerLibrary(session: session, ndcId: room.ndcId)
+        Task { @MainActor in stickers = library }
+        return library
+    }
+
+    private func send(_ content: OutgoingContent) {
+        let reply = replyingTo
+        replyingTo = nil
+        sentCount += 1
+        Task { await room.send(content, replyTo: reply) }
     }
 
     private func send() {
@@ -239,14 +260,23 @@ struct ChatHeader: View {
     }
 }
 
-/// The bar at the bottom: who's typing, what you're replying to, and the message field.
+/// The bar at the bottom: who's typing, what you're replying to, and the message field with its
+/// photo, sticker and voice buttons.
 struct ChatInputBar: View {
     @Binding var draft: String
     @Binding var replyingTo: ChatMessage?
     let typingNames: [String]
     var focused: FocusState<Bool>.Binding
+    let stickers: StickerLibrary
     let onTyping: () -> Void
-    let onSend: () -> Void
+    let onSendText: () -> Void
+    let onSend: (OutgoingContent) -> Void
+
+    @State private var photoItem: PhotosPickerItem?
+    @State private var showStickers = false
+    @State private var recorder = VoiceRecorder()
+    @State private var isPreparingPhoto = false
+    @State private var micDenied = false
 
     private var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -262,54 +292,189 @@ struct ChatInputBar: View {
                     .transition(.opacity)
             }
             if let replyingTo {
-                HStack(spacing: 10) {
-                    RoundedRectangle(cornerRadius: 1.5).fill(Theme.accent).frame(width: 3, height: 30)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Replying to \(replyingTo.author?.nickname ?? "message")")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(Theme.accent)
-                        Text(replyingTo.content ?? "[Image]")
-                            .font(.caption)
-                            .lineLimit(1)
-                            .foregroundStyle(.white.opacity(0.7))
-                    }
-                    Spacer()
-                    Button { withAnimation(.snappy) { self.replyingTo = nil } } label: {
-                        Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.white.opacity(0.5))
-                    }
-                    .buttonStyle(.plain)
+                replyBanner(replyingTo)
+            }
+            if recorder.state == .recording {
+                recordingBar
+            } else {
+                composeBar
+            }
+            if showStickers {
+                StickerPanel(library: stickers) { sticker in
+                    onSend(.sticker(sticker))
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
+                .frame(height: 260)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            HStack(alignment: .bottom, spacing: 10) {
-                TextField("Message", text: $draft, axis: .vertical)
-                    .lineLimit(1...5)
-                    .focused(focused)
-                    .font(.system(size: 16))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
-                    .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .onChange(of: draft) { _, new in if !new.isEmpty { onTyping() } }
-
-                Button(action: onSend) {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 17, weight: .bold))
-                        .frame(width: 38, height: 38)
-                        .background(canSend ? Theme.ownBubble : .white.opacity(0.12), in: Circle())
-                        .foregroundStyle(canSend ? .white : .white.opacity(0.4))
-                }
-                .buttonStyle(.plain)
-                .disabled(!canSend)
-                .animation(.snappy(duration: 0.2), value: canSend)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
         }
         .background(.ultraThinMaterial)
         .animation(.snappy, value: typingNames)
         .animation(.snappy, value: replyingTo?.messageId)
+        .animation(.snappy, value: showStickers)
+        .animation(.snappy, value: recorder.state)
+        .onChange(of: focused.wrappedValue) { _, isFocused in if isFocused { showStickers = false } }
+        .onChange(of: photoItem) { _, item in
+            guard let item else { return }
+            photoItem = nil
+            Task { await sendPhoto(item) }
+        }
+        .alert("Microphone access is off", isPresented: $micDenied) {
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Allow AltAmino to use the microphone in Settings to send voice notes.")
+        }
+        .sensoryFeedback(.impact(weight: .medium), trigger: recorder.state)
+    }
+
+    private var composeBar: some View {
+        let preparing = isPreparingPhoto
+        return HStack(alignment: .bottom, spacing: 8) {
+            PhotosPicker(selection: $photoItem, matching: .images, photoLibrary: .shared()) {
+                ZStack {
+                    Image(systemName: "plus").opacity(preparing ? 0 : 1)
+                    if preparing { ProgressView().controlSize(.small).tint(.white) }
+                }
+                .font(.system(size: 20, weight: .semibold))
+                .frame(width: 36, height: 38)
+            }
+            .buttonStyle(.plain)
+            .disabled(isPreparingPhoto)
+            .accessibilityLabel("Send a photo")
+
+            HStack(alignment: .bottom, spacing: 4) {
+                TextField("Message", text: $draft, axis: .vertical)
+                    .lineLimit(1...5)
+                    .focused(focused)
+                    .font(.system(size: 16))
+                    .padding(.leading, 14)
+                    .padding(.vertical, 9)
+                    .onChange(of: draft) { _, new in if !new.isEmpty { onTyping() } }
+                Button {
+                    if showStickers {
+                        showStickers = false
+                        focused.wrappedValue = true
+                    } else {
+                        focused.wrappedValue = false
+                        showStickers = true
+                        Task { await stickers.load() }
+                    }
+                } label: {
+                    Image(systemName: showStickers ? "keyboard" : "face.smiling")
+                        .font(.system(size: 20))
+                        .frame(width: 34, height: 38)
+                        .foregroundStyle(.white.opacity(0.75))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(showStickers ? "Keyboard" : "Stickers")
+            }
+            .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+
+            if canSend {
+                Button(action: onSendText) {
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 17, weight: .bold))
+                        .frame(width: 38, height: 38)
+                        .background(Theme.ownBubble, in: Circle())
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+                .transition(.scale.combined(with: .opacity))
+                .accessibilityLabel("Send")
+            } else {
+                Button {
+                    showStickers = false
+                    Task {
+                        await recorder.start()
+                        if recorder.state == .denied { micDenied = true }
+                    }
+                } label: {
+                    Image(systemName: "mic.fill")
+                        .font(.system(size: 18, weight: .semibold))
+                        .frame(width: 38, height: 38)
+                        .background(.white.opacity(0.12), in: Circle())
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+                .transition(.scale.combined(with: .opacity))
+                .accessibilityLabel("Record a voice note")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .animation(.snappy(duration: 0.2), value: canSend)
+    }
+
+    private var recordingBar: some View {
+        HStack(spacing: 12) {
+            Button { recorder.cancel() } label: {
+                Image(systemName: "trash")
+                    .font(.system(size: 18, weight: .semibold))
+                    .frame(width: 38, height: 38)
+                    .foregroundStyle(Theme.unreadRed)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Discard recording")
+
+            HStack(spacing: 8) {
+                Circle().fill(Theme.unreadRed).frame(width: 8, height: 8)
+                    .opacity(Int(recorder.elapsed * 2) % 2 == 0 ? 1 : 0.3)
+                Text(VoiceNoteBubble.format(recorder.elapsed))
+                    .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                LiveLevels(levels: recorder.levels).frame(height: 24)
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 40)
+            .background(.white.opacity(0.12), in: Capsule())
+
+            Button {
+                if let (data, duration) = recorder.finish() { onSend(.voice(data, duration: duration)) }
+            } label: {
+                Image(systemName: "arrow.up")
+                    .font(.system(size: 17, weight: .bold))
+                    .frame(width: 38, height: 38)
+                    .background(Theme.ownBubble, in: Circle())
+                    .foregroundStyle(.white)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Send voice note")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .transition(.opacity)
+    }
+
+    private func replyBanner(_ message: ChatMessage) -> some View {
+        HStack(spacing: 10) {
+            RoundedRectangle(cornerRadius: 1.5).fill(Theme.accent).frame(width: 3, height: 30)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Replying to \(message.author?.nickname ?? "message")")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Theme.accent)
+                Text(message.content ?? (message.isVoiceNote ? "Voice note" : message.stickerURL != nil ? "Sticker" : "Photo"))
+                    .font(.caption)
+                    .lineLimit(1)
+                    .foregroundStyle(.white.opacity(0.7))
+            }
+            Spacer()
+            Button { withAnimation(.snappy) { self.replyingTo = nil } } label: {
+                Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.white.opacity(0.5))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
+    @MainActor private func sendPhoto(_ item: PhotosPickerItem) async {
+        isPreparingPhoto = true
+        defer { isPreparingPhoto = false }
+        guard let data = try? await item.loadTransferable(type: Data.self) else { return }
+        let jpeg = await Task.detached(priority: .userInitiated) { PhotoEncoder.jpeg(from: data) }.value
+        if let jpeg { onSend(.image(jpeg)) }
     }
 
     private var typingText: String {
@@ -318,5 +483,19 @@ struct ChatInputBar: View {
         case 2: "\(typingNames[0]) and \(typingNames[1]) are typing…"
         default: "Several people are typing…"
         }
+    }
+}
+
+/// Shrinks a picked photo to a sensible size for chat and encodes it as JPEG.
+enum PhotoEncoder {
+    static func jpeg(from data: Data, maxPixel: CGFloat = 2048, quality: CGFloat = 0.82) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return UIImage(cgImage: cg).jpegData(compressionQuality: quality)
     }
 }

@@ -51,6 +51,8 @@ public final class ChatRoom {
     @ObservationIgnored private var markReadTask: Task<Void, Never>?
     @ObservationIgnored private var typingStopTask: Task<Void, Never>?
     @ObservationIgnored private var isTyping = false
+    /// What each pending message carries, by clientRefId, for sending and retrying.
+    @ObservationIgnored private var outgoing: [Int: (OutgoingContent, String?)] = [:]
     @ObservationIgnored private var typingExpiry: [String: Task<Void, Never>] = [:]
 
     init(session: AminoSession, ndcId: Int, threadId: String, thread: ChatThread?) {
@@ -116,18 +118,43 @@ public final class ChatRoom {
     public func send(_ text: String, replyTo: ChatMessage? = nil) async {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        await send(.text(text), replyTo: replyTo)
+    }
+
+    /// Sends a photo, sticker, voice note or text. It shows at once (photos and voice notes from a
+    /// local copy) and is swapped for the server's copy when that arrives.
+    public func send(_ content: OutgoingContent, replyTo: ChatMessage? = nil) async {
         stopTyping()
         let ref = AminoClient.makeClientRefId()
         let me = myProfile
             ?? entries.last(where: { $0.message.uid == session.uid && $0.message.author != nil })?.message.author
             ?? session.me
             ?? session.uid.map { UserProfile(uid: $0, nickname: "") }
-        let pending = ChatMessage(
-            messageId: "local-\(ref)", threadId: threadId, ndcId: ndcId, author: me, content: text,
-            createdTime: Date(), clientRefId: ref
-        )
+        let pending: ChatMessage
+        switch content {
+        case .text(let text):
+            pending = ChatMessage(messageId: "local-\(ref)", threadId: threadId, ndcId: ndcId, author: me, content: text,
+                                  createdTime: Date(), clientRefId: ref)
+        case .image(let data):
+            pending = ChatMessage(messageId: "local-\(ref)", threadId: threadId, ndcId: ndcId, author: me, content: nil,
+                                  mediaType: 100, mediaURL: Self.writeLocal(data, ref: ref, ext: "jpg"), createdTime: Date(), clientRefId: ref)
+        case .sticker(let sticker):
+            pending = ChatMessage(messageId: "local-\(ref)", threadId: threadId, ndcId: ndcId, author: me, content: nil,
+                                  type: 3, mediaType: 113, stickerURL: sticker.icon, createdTime: Date(), clientRefId: ref)
+        case .voice(let data, let duration):
+            pending = ChatMessage(messageId: "local-\(ref)", threadId: threadId, ndcId: ndcId, author: me, content: nil,
+                                  type: 2, mediaType: 110, mediaURL: Self.writeLocal(data, ref: ref, ext: "m4a"), duration: duration,
+                                  createdTime: Date(), clientRefId: ref)
+        }
+        outgoing[ref] = (content, replyTo?.messageId)
         entries.append(Entry(message: pending, delivery: .sending, id: pending.messageId))
-        await deliver(pending, replyTo: replyTo?.messageId)
+        await deliver(ref)
+    }
+
+    /// Keeps a copy of outgoing media so it can be shown (and played) before the upload finishes.
+    private static func writeLocal(_ data: Data, ref: Int, ext: String) -> URL? {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("outgoing-\(ref).\(ext)")
+        return (try? data.write(to: url)) != nil ? url : nil
     }
 
     /// Tries a failed message again.
@@ -137,19 +164,57 @@ public final class ChatRoom {
         // Move it back to the bottom, where pending messages live.
         let moved = entries.remove(at: index)
         entries.append(moved)
-        await deliver(moved.message, replyTo: nil)
+        guard let ref = moved.message.clientRefId else { return }
+        await deliver(ref)
     }
 
     /// Removes a failed message.
     public func discard(_ entry: Entry) {
         guard entry.delivery != .sent else { return }
         entries.removeAll { $0.id == entry.id }
+        if let ref = entry.message.clientRefId { outgoing[ref] = nil }
     }
 
-    private func deliver(_ pending: ChatMessage, replyTo: String?) async {
-        guard let text = pending.content, let ref = pending.clientRefId else { return }
+    /// Deletes one of your own sent messages.
+    public func delete(_ entry: Entry) async throws {
+        guard entry.delivery == .sent, entry.message.uid == session.uid else { return }
+        try await session.client.deleteMessage(ndcId: ndcId, threadId: threadId, messageId: entry.message.messageId)
+        if let index = entries.firstIndex(where: { $0.id == entry.id }) {
+            entries[index].message.isHidden = true
+        }
+    }
+
+    /// Adds or removes your emoji reaction on a message, showing the change at once.
+    public func toggleReaction(_ emoji: String, on entry: Entry) async {
+        guard entry.delivery == .sent, let index = entries.firstIndex(where: { $0.id == entry.id }) else { return }
+        let before = entries[index].message.reactions
+        var reactions = before
+        let key = "emoji:\(emoji)"
+        let adding: Bool
+        if let i = reactions.firstIndex(where: { $0.key == key }) {
+            adding = !reactions[i].isMine
+            reactions[i].count += adding ? 1 : -1
+            reactions[i].isMine = adding
+            if reactions[i].count <= 0 { reactions.remove(at: i) }
+        } else {
+            adding = true
+            reactions.append(ChatMessage.Reaction(emoji: emoji, count: 1, isMine: true))
+        }
+        entries[index].message.reactions = reactions
+        let messageId = entry.message.messageId
         do {
-            let sent = try await session.client.sendText(text, ndcId: ndcId, threadId: threadId, clientRefId: ref, replyTo: replyTo)
+            let fresh = try await session.client.react(emoji, add: adding, ndcId: ndcId, threadId: threadId, messageId: messageId)
+            if let i = entries.firstIndex(where: { $0.message.messageId == messageId }) { entries[i].message.reactions = fresh }
+        } catch {
+            if let i = entries.firstIndex(where: { $0.message.messageId == messageId }) { entries[i].message.reactions = before }
+        }
+    }
+
+    private func deliver(_ ref: Int) async {
+        guard let (content, replyTo) = outgoing[ref] else { return }
+        do {
+            let sent = try await session.client.send(content, ndcId: ndcId, threadId: threadId, clientRefId: ref, replyTo: replyTo)
+            outgoing[ref] = nil
             insert(sent)
             session.publish(.sent(sent))
         } catch {

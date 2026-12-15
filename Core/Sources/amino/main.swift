@@ -1,6 +1,14 @@
 import AltAminoCore
 import Foundation
 
+extension JSONEncoder {
+    static var pretty: JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return encoder
+    }
+}
+
 // A small terminal client over the shared core, for checking it against the live server from a Mac.
 // The session lives in ~/Library/Application Support/AltAmino/cli-session.json (readable only by you).
 
@@ -80,6 +88,27 @@ func line(_ message: ChatMessage) -> String {
         guard let uid = session.uid else { fail("not signed in; run: amino login <email>") }
         let me = try await client.profile(uid: uid)
         print("\(me.nickname)  uid \(me.uid)  aminoId \(me.aminoId ?? "-")  level \(me.level)  followers \(me.followersCount)")
+
+    case "get":
+        // amino get <path> [key=value ...]: raw GET, prints the JSON (read-only, for exploring the API)
+        guard let path = args.first else { fail("usage: amino get <path> [key=value ...]") }
+        let query = args.dropFirst().compactMap { pair -> (String, String)? in
+            let parts = pair.split(separator: "=", maxSplits: 1).map(String.init)
+            return parts.count == 2 ? (parts[0], parts[1]) : nil
+        }
+        let value: JSONValue = try await client.perform(.whole(path, query: Array(query)))
+        let data = try JSONEncoder.pretty.encode(value)
+        print(String(decoding: data, as: UTF8.self))
+
+    case "stickers":
+        for c in try await client.stickerCollections(ndcId: intArg(0, "ndcId")) {
+            print("\(c.name)  \(c.stickers.count) stickers  first \(c.stickers.first?.icon?.absoluteString ?? "-")")
+        }
+
+    case "notifications":
+        for n in try await client.notifications(ndcId: args.isEmpty ? 0 : intArg(0, "ndcId"), size: 8) {
+            print("\(n.createdTime.formatted())  \(n.who?.nickname ?? "?") \(n.summary)  \(n.objectText ?? "")")
+        }
 
     case "profile":
         // amino profile <ndcId> <uid>: profile and the newest wall comments (read-only)

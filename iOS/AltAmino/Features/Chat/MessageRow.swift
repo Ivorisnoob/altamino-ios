@@ -7,9 +7,13 @@ struct MessageRow: View {
     var onRetry: () -> Void = {}
     var onDiscard: () -> Void = {}
     var onReply: () -> Void = {}
+    var onReact: (String) -> Void = { _ in }
+    var onDelete: () -> Void = {}
 
     private let avatarSize: CGFloat = 36
     @State private var showFailureActions = false
+    @State private var viewingImage: URL?
+    @State private var confirmDelete = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -23,6 +27,13 @@ struct MessageRow: View {
                     content
                 }
                 .padding(model.isMine ? .leading : .trailing, 44)
+                if !model.message.reactions.isEmpty {
+                    ReactionPills(reactions: model.message.reactions, alignTrailing: model.isMine) { reaction in
+                        onReact(reaction.value)
+                    }
+                    .padding(.horizontal, BubbleShape.tailWidth)
+                    .padding(model.isMine ? .leading : .trailing, 44)
+                }
             }
             .frame(maxWidth: .infinity, alignment: model.isMine ? .trailing : .leading)
 
@@ -31,17 +42,35 @@ struct MessageRow: View {
         .padding(.horizontal, 10)
         .padding(.top, model.showsAvatar ? 8 : 2)
         .contextMenu {
+            if model.entry.delivery == .sent {
+                ControlGroup {
+                    ForEach(QuickReactions.all.prefix(4), id: \.self) { emoji in
+                        Button(emoji) { onReact(emoji) }
+                    }
+                }
+                .controlGroupStyle(.compactMenu)
+                Menu {
+                    ForEach(QuickReactions.all, id: \.self) { emoji in
+                        Button(emoji) { onReact(emoji) }
+                    }
+                } label: { Label("React", systemImage: "face.smiling") }
+                Button(action: onReply) { Label("Reply", systemImage: "arrowshape.turn.up.left") }
+            }
             if let text = model.message.content, !text.isEmpty {
                 Button { UIPasteboard.general.string = text } label: { Label("Copy", systemImage: "doc.on.doc") }
             }
-            if model.entry.delivery == .sent {
-                Button(action: onReply) { Label("Reply", systemImage: "arrowshape.turn.up.left") }
+            if model.isMine, model.entry.delivery == .sent {
+                Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
             }
         }
         .confirmationDialog("This message wasn't sent.", isPresented: $showFailureActions, titleVisibility: .visible) {
             Button("Try Again", action: onRetry)
             Button("Delete", role: .destructive, action: onDiscard)
         }
+        .confirmationDialog("Delete this message for everyone?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive, action: onDelete)
+        }
+        .fullScreenCover(item: $viewingImage) { ImageViewer(url: $0) }
     }
 
     @ViewBuilder private var avatarColumn: some View {
@@ -93,27 +122,45 @@ struct MessageRow: View {
 
     @ViewBuilder private var content: some View {
         let message = model.message
-        if let sticker = message.stickerURL {
-            RemoteImage(url: sticker, maxPixel: 360, mode: .fit)
+        let side: Edge.Set = model.isMine ? .trailing : .leading
+        if let sticker = message.stickerURL, sticker.scheme?.hasPrefix("http") == true || sticker.isFileURL {
+            AnimatedImage(url: sticker)
                 .frame(width: 120, height: 120)
+                .padding(side, BubbleShape.tailWidth)
+        } else if message.mediaType == 113 {
+            bubbleText("[Sticker]")
         } else if message.mediaType == 100, let url = message.mediaURL {
             ChatImage(url: url)
-                .padding(model.isMine ? .trailing : .leading, BubbleShape.tailWidth)
+                .padding(side, BubbleShape.tailWidth)
+                .onTapGesture { viewingImage = url }
+        } else if let videoId = message.youtubeId {
+            YouTubeCard(videoId: videoId).padding(side, BubbleShape.tailWidth)
+        } else if message.isVideo, let url = message.mediaURL {
+            VideoCard(url: url).padding(side, BubbleShape.tailWidth)
+        } else if message.isVoiceNote {
+            bubbleShell { VoiceNoteBubble(url: message.mediaURL, duration: message.duration, isMine: model.isMine) }
         } else {
             bubble
         }
     }
 
     private var bubble: some View {
-        let message = model.message
-        let tail = model.showsAvatar
-        return VStack(alignment: .leading, spacing: 6) {
-            if let reply = message.replyTo { ReplyQuote(reply: reply, onDark: model.isMine) }
-            Text(message.content ?? "")
-                .font(.system(size: 16))
-                .foregroundStyle(model.isMine ? .white : .black)
-                .textSelection(.enabled)
+        bubbleText(model.message.content ?? "")
+    }
+
+    private func bubbleText(_ text: String) -> some View {
+        bubbleShell {
+            VStack(alignment: .leading, spacing: 6) {
+                if let reply = model.message.replyTo { ReplyQuote(reply: reply, onDark: model.isMine) }
+                LinkedText(text: text, color: model.isMine ? .white : .black)
+            }
         }
+    }
+
+    /// The coloured bubble with its tail, around any content.
+    private func bubbleShell<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        let tail = model.showsAvatar
+        return content()
         .padding(.vertical, 9)
         .padding(.horizontal, 13)
         .padding(model.isMine ? .trailing : .leading, BubbleShape.tailWidth)

@@ -18,11 +18,60 @@ public struct ChatMessage: Sendable, Hashable, Identifiable, Decodable {
     public var stickerURL: URL?
     public var replyTo: ReplyPreview?
     public var isHidden: Bool
+    /// Emoji and sticker reactions, one entry per distinct reaction.
+    public var reactions: [Reaction]
+    /// Voice notes: length in seconds.
+    public var duration: Double?
+
+    /// A YouTube message's video id (mediaValue "ytv://<id>").
+    public var youtubeId: String? {
+        guard mediaType == 103, let url = mediaURL, url.scheme == "ytv" else { return nil }
+        let id = url.host() ?? url.absoluteString.replacingOccurrences(of: "ytv://", with: "")
+        return id.isEmpty ? nil : id
+    }
+
+    public var isVoiceNote: Bool { mediaType == 110 }
+    public var isVideo: Bool { type == 4 }
+
+    public struct Reaction: Sendable, Hashable, Decodable, Identifiable {
+        /// "emoji:😂" or "sticker:<id>".
+        public var key: String
+        /// "emoji" or "sticker".
+        public var kind: String
+        public var value: String
+        public var icon: URL?
+        public var count: Int
+        /// You reacted with this.
+        public var isMine: Bool
+
+        public var id: String { key }
+
+        public init(emoji: String, count: Int, isMine: Bool) {
+            key = "emoji:\(emoji)"
+            kind = "emoji"
+            value = emoji
+            self.count = count
+            self.isMine = isMine
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: AnyKey.self)
+            guard let kind = c.nonEmptyString("kind"), let value = c.nonEmptyString("value") else {
+                throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "reaction without kind"))
+            }
+            self.kind = kind
+            self.value = value
+            key = c.nonEmptyString("key") ?? "\(kind):\(value)"
+            icon = c.url("icon")
+            count = c.int("count") ?? 1
+            isMine = c.bool("selected") ?? false
+        }
+    }
 
     public var id: String { messageId }
 
     /// Normal chat content (text, media, stickers), as opposed to system notices.
-    public var isRegular: Bool { type == 0 || type == 3 || type == 4 }
+    public var isRegular: Bool { type == 0 || type == 2 || type == 3 || type == 4 }
 
     public struct ReplyPreview: Sendable, Hashable, Decodable {
         public var messageId: String?
@@ -41,8 +90,13 @@ public struct ChatMessage: Sendable, Hashable, Identifiable, Decodable {
 
     public init(
         messageId: String, threadId: String, ndcId: Int, author: UserProfile?, content: String?,
-        type: Int = 0, mediaType: Int = 0, createdTime: Date, clientRefId: Int?
+        type: Int = 0, mediaType: Int = 0, mediaURL: URL? = nil, stickerURL: URL? = nil, duration: Double? = nil,
+        createdTime: Date, clientRefId: Int?
     ) {
+        self.mediaURL = mediaURL
+        self.stickerURL = stickerURL
+        self.duration = duration
+        reactions = []
         self.messageId = messageId
         self.threadId = threadId
         self.ndcId = ndcId
@@ -77,10 +131,13 @@ public struct ChatMessage: Sendable, Hashable, Identifiable, Decodable {
         let sticker = extensions?.object("sticker")
         stickerURL = sticker?.url("iconV2") ?? sticker?.url("icon") ?? (mediaType == 113 ? mediaURL : nil)
         replyTo = extensions?.value("replyMessage", ReplyPreview.self)
+        reactions = extensions?.list("reactionSummary", of: Reaction.self) ?? []
+        duration = extensions?.double("duration")
     }
 
     public static func == (a: Self, b: Self) -> Bool {
         a.messageId == b.messageId && a.content == b.content && a.isHidden == b.isHidden && a.author == b.author
+            && a.reactions == b.reactions && a.mediaURL == b.mediaURL
     }
     public func hash(into h: inout Hasher) { h.combine(messageId) }
 }
