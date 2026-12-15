@@ -51,6 +51,7 @@ public final class ChatRoom {
     @ObservationIgnored private var markReadTask: Task<Void, Never>?
     @ObservationIgnored private var typingStopTask: Task<Void, Never>?
     @ObservationIgnored private var isTyping = false
+    @ObservationIgnored private var hasLoadedFresh = false
     /// What each pending message carries, by clientRefId, for sending and retrying.
     @ObservationIgnored private var outgoing: [Int: (OutgoingContent, String?)] = [:]
     @ObservationIgnored private var typingExpiry: [String: Task<Void, Never>] = [:]
@@ -69,11 +70,16 @@ public final class ChatRoom {
     public func load() async {
         guard !state.isLoading else { return }
         state = .loading
+        // Show the chat as it was last time while the network catches up.
+        if entries.isEmpty, let cached = await session.client.cachedMessages(ndcId: ndcId, threadId: threadId) {
+            for message in cached.messages.reversed() { insert(message) }
+        }
         async let details = try? session.client.chat(ndcId: ndcId, threadId: threadId)
         async let mine: UserProfile? = myProfile == nil ? loadMyProfile() : myProfile
         do {
             let page = try await session.client.messages(ndcId: ndcId, threadId: threadId)
-            if entries.isEmpty {
+            if !hasLoadedFresh {
+                hasLoadedFresh = true
                 olderPageToken = page.nextPageToken
                 hasOlder = page.nextPageToken != nil
             }

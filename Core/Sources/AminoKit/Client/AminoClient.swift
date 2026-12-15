@@ -20,10 +20,15 @@ public actor AminoClient {
 
     /// `onCredentialsChange` is called whenever the session changes (signed in, renewed, signed out or
     /// revoked by the server). Persist the value there.
+    /// Where cached answers go (a folder per account is made inside). Nil turns caching off.
+    private let cacheRoot: URL?
+
     public init(
         deviceID: String, server: ServerConfiguration = .altamino, credentials: Credentials? = nil,
+        cacheRoot: URL? = nil,
         onCredentialsChange: (@Sendable (Credentials?) -> Void)? = nil
     ) {
+        self.cacheRoot = cacheRoot
         self.deviceID = deviceID
         self.server = server
         self.credentials = credentials
@@ -45,12 +50,37 @@ public actor AminoClient {
 
     public var isSignedIn: Bool { credentials != nil }
 
+    // MARK: - Cache
+
+    private func cacheFile(_ key: String?) -> URL? {
+        guard let key, let cacheRoot, let uid = credentials?.uid else { return nil }
+        let safe = key.map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : "_" }
+        return cacheRoot.appendingPathComponent(uid, isDirectory: true).appendingPathComponent(String(safe) + ".json")
+    }
+
+    /// The last answer kept for this call, if any (see `Endpoint.cached(as:)`).
+    public func cachedValue<Response>(_ endpoint: Endpoint<Response>) -> Response? {
+        guard let file = cacheFile(endpoint.cacheKey), let data = try? Data(contentsOf: file) else { return nil }
+        return try? endpoint.decode(data)
+    }
+
+    /// Forgets everything cached for the signed-in account.
+    public func clearCache() {
+        guard let cacheRoot, let uid = credentials?.uid else { return }
+        try? FileManager.default.removeItem(at: cacheRoot.appendingPathComponent(uid, isDirectory: true))
+    }
+
     // MARK: - Calling the API
 
     public func perform<Response>(_ endpoint: Endpoint<Response>) async throws -> Response {
         let data = try await send(endpoint, mayRenew: true, mayResync: true)
         do {
-            return try endpoint.decode(data)
+            let value = try endpoint.decode(data)
+            if let file = cacheFile(endpoint.cacheKey) {
+                try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            }
+            return value
         } catch let error as AminoError {
             throw error
         } catch {
@@ -165,6 +195,7 @@ public actor AminoClient {
 
     /// Ends the session on the server (best effort) and forgets it here.
     public func signOut() async {
+        clearCache()
         if credentials != nil {
             _ = try? await send(Endpoint<Void>.action(.post, "/g/s/auth/logout"), mayRenew: false, mayResync: true)
         }

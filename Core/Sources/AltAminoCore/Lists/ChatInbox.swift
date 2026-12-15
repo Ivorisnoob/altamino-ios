@@ -46,6 +46,9 @@ public final class ChatInbox {
     public func load() async {
         guard !state.isLoading else { return }
         state = .loading
+        if communities.isEmpty, let cached = await session.client.cachedJoinedCommunities() {
+            communities = cached
+        }
         do {
             communities = try await session.client.joinedCommunities()
             state = .loaded

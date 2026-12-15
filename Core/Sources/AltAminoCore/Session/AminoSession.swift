@@ -44,7 +44,8 @@ public final class AminoSession {
         let credentials = store.loadCredentials()
         // Saving happens inside the client's callback, so every change is kept, however it happened.
         let relay = CredentialsRelay(store: store)
-        client = AminoClient(deviceID: deviceID, server: server, credentials: credentials) { relay.changed($0) }
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("AltAmino", isDirectory: true)
+        client = AminoClient(deviceID: deviceID, server: server, credentials: credentials, cacheRoot: caches) { relay.changed($0) }
         realtime = RealtimeConnection(client: client)
         phase = credentials.map { .signedIn(uid: $0.uid) } ?? .signedOut
         relay.onChange { [weak self] credentials in

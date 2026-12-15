@@ -14,6 +14,8 @@ public struct Endpoint<Response: Sendable>: Sendable {
     public var body: [String: JSONValue]?
     /// Raw bytes to POST instead of JSON (media uploads), with their content type.
     public var upload: Upload?
+    /// When set, the client keeps the last good answer on disk under this name, for instant screens.
+    public var cacheKey: String?
     public var requiresSession: Bool
 
     public struct Upload: Sendable {
@@ -32,6 +34,13 @@ public struct Endpoint<Response: Sendable>: Sendable {
         self.body = body
         self.requiresSession = requiresSession
         self.decode = decode
+    }
+
+    /// The same call, with its answer kept on disk under `key`.
+    public func cached(as key: String?) -> Endpoint {
+        var copy = self
+        copy.cacheKey = key
+        return copy
     }
 
     /// Safe to repeat after a dropped connection.

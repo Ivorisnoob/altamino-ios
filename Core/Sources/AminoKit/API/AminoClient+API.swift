@@ -71,7 +71,17 @@ extension AminoClient {
 
     /// Communities the signed-in user has joined.
     public func joinedCommunities(start: Int = 0, size: Int = 100) async throws -> [Community] {
-        try await perform(.list("/g/s/community/joined", query: [("v", "1"), ("start", "\(start)"), ("size", "\(size)")], key: "communityList"))
+        try await perform(joinedCommunitiesEndpoint(start: start, size: size))
+    }
+
+    /// The communities list as last loaded, for showing something before the network answers.
+    public func cachedJoinedCommunities() -> [Community]? {
+        cachedValue(joinedCommunitiesEndpoint(start: 0, size: 100))
+    }
+
+    private func joinedCommunitiesEndpoint(start: Int, size: Int) -> Endpoint<[Community]> {
+        Endpoint<[Community]>.list("/g/s/community/joined", query: [("v", "1"), ("start", "\(start)"), ("size", "\(size)")], key: "communityList")
+            .cached(as: start == 0 ? "communities" : nil)
     }
 
     public func community(_ ndcId: Int) async throws -> Community {
@@ -127,7 +137,16 @@ extension AminoClient {
 
     /// Chats the user is in, most recently active first. ndcId 0 gives global chats.
     public func joinedChats(ndcId: Int, start: Int = 0, size: Int = 50) async throws -> [ChatThread] {
-        try await perform(.list(APIPath.scope(ndcId) + "/chat/thread", query: [("type", "joined-me"), ("start", "\(start)"), ("size", "\(size)")], key: "threadList"))
+        try await perform(joinedChatsEndpoint(ndcId: ndcId, start: start, size: size))
+    }
+
+    public func cachedJoinedChats(ndcId: Int, size: Int = 50) -> [ChatThread]? {
+        cachedValue(joinedChatsEndpoint(ndcId: ndcId, start: 0, size: size))
+    }
+
+    private func joinedChatsEndpoint(ndcId: Int, start: Int, size: Int) -> Endpoint<[ChatThread]> {
+        Endpoint<[ChatThread]>.list(APIPath.scope(ndcId) + "/chat/thread", query: [("type", "joined-me"), ("start", "\(start)"), ("size", "\(size)")], key: "threadList")
+            .cached(as: start == 0 ? "chats-\(ndcId)" : nil)
     }
 
     /// Recommended public chats in a community.
@@ -185,9 +204,19 @@ extension AminoClient {
 
     /// One page of history, newest first. Pass the previous page's token to go further back.
     public func messages(ndcId: Int, threadId: String, before pageToken: String? = nil, size: Int = 50) async throws -> MessagePage {
+        try await perform(messagesEndpoint(ndcId: ndcId, threadId: threadId, before: pageToken, size: size))
+    }
+
+    /// The newest page of a chat as last loaded.
+    public func cachedMessages(ndcId: Int, threadId: String, size: Int = 50) -> MessagePage? {
+        cachedValue(messagesEndpoint(ndcId: ndcId, threadId: threadId, before: nil, size: size))
+    }
+
+    private func messagesEndpoint(ndcId: Int, threadId: String, before pageToken: String?, size: Int) -> Endpoint<MessagePage> {
         var query = [("v", "2"), ("pagingType", "t"), ("size", "\(size)")]
         if let pageToken { query.append(("pageToken", pageToken)) }
-        return try await perform(.whole(APIPath.scope(ndcId) + "/chat/thread/\(threadId)/message", query: query))
+        return Endpoint<MessagePage>.whole(APIPath.scope(ndcId) + "/chat/thread/\(threadId)/message", query: query)
+            .cached(as: pageToken == nil ? "messages-\(ndcId)-\(threadId)" : nil)
     }
 
     /// The longest text message the server accepts (Config.MAX_TEXT_SIZE).

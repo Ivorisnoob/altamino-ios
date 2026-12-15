@@ -28,6 +28,9 @@ public final class ChatList {
     public func load() async {
         guard !state.isLoading else { return }
         state = .loading
+        if threads.isEmpty, let cached = await session.client.cachedJoinedChats(ndcId: ndcId, size: Self.pageSize) {
+            threads = cached
+        }
         do {
             let page = try await session.client.joinedChats(ndcId: ndcId, start: 0, size: Self.pageSize)
             threads = page
