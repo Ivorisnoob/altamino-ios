@@ -140,6 +140,10 @@ struct ChatSettingsView: View {
             HStack {
                 Text("Members").font(.system(size: 17, weight: .heavy))
                 if settings.membersState.isLoading { ProgressView().controlSize(.small) }
+                Spacer()
+                NavigationLink(value: PeopleRoute(kind: .chatMembers(threadId: settings.room.threadId), uid: "", ndcId: settings.room.ndcId)) {
+                    Text("See All").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.accent)
+                }
             }
             .padding(.horizontal, 16)
 

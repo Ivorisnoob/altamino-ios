@@ -266,8 +266,14 @@ private struct ProfileContent: View {
             }
             HStack(spacing: 0) {
                 stat(profile?.reputation, "Reputation")
-                stat(profile?.followingCount, "Following")
-                stat(profile?.followersCount, "Followers")
+                NavigationLink(value: PeopleRoute(kind: .following, uid: model.uid, ndcId: model.ndcId)) {
+                    stat(profile?.followingCount, "Following")
+                }
+                .buttonStyle(.plain)
+                NavigationLink(value: PeopleRoute(kind: .followers, uid: model.uid, ndcId: model.ndcId)) {
+                    stat(profile?.followersCount, "Followers")
+                }
+                .buttonStyle(.plain)
             }
             .padding(.horizontal, 16)
         }

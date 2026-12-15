@@ -71,6 +71,9 @@ extension View {
         .navigationDestination(for: NotificationsRoute.self) { _ in
             NotificationsView()
         }
+        .navigationDestination(for: PeopleRoute.self) { route in
+            PeopleListView(route: route)
+        }
         .navigationDestination(for: ProfileRoute.self) { route in
             ProfileView(route: route)
         }
