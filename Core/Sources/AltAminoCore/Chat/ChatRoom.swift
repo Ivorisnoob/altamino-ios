@@ -130,7 +130,7 @@ public final class ChatRoom {
             ?? entries.last(where: { $0.message.uid == session.uid && $0.message.author != nil })?.message.author
             ?? session.me
             ?? session.uid.map { UserProfile(uid: $0, nickname: "") }
-        let pending: ChatMessage
+        var pending: ChatMessage
         switch content {
         case .text(let text):
             pending = ChatMessage(messageId: "local-\(ref)", threadId: threadId, ndcId: ndcId, author: me, content: text,
@@ -146,6 +146,8 @@ public final class ChatRoom {
                                   type: 2, mediaType: 110, mediaURL: Self.writeLocal(data, ref: ref, ext: "m4a"), duration: duration,
                                   createdTime: Date(), clientRefId: ref)
         }
+        // Show it in your bubble skin right away.
+        pending.bubbleId = entries.last(where: { $0.message.uid == session.uid && $0.message.bubbleId != nil })?.message.bubbleId
         outgoing[ref] = (content, replyTo?.messageId)
         entries.append(Entry(message: pending, delivery: .sending, id: pending.messageId))
         await deliver(ref)

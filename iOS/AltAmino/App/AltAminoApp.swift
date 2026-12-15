@@ -38,7 +38,10 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.3), value: session.phase)
-        .task { await session.start() }
+        .task {
+            BubbleSkins.shared.client = session.client
+            await session.start()
+        }
         .onChange(of: session.phase, initial: true) { _, phase in
             switch phase {
             case .signedIn:

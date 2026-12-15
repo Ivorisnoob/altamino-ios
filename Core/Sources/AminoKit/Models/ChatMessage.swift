@@ -22,6 +22,8 @@ public struct ChatMessage: Sendable, Hashable, Identifiable, Decodable {
     public var reactions: [Reaction]
     /// Voice notes: length in seconds.
     public var duration: Double?
+    /// The sender's chat bubble skin (nil or the default id for the plain bubble).
+    public var bubbleId: String?
 
     /// A YouTube message's video id (mediaValue "ytv://<id>").
     public var youtubeId: String? {
@@ -133,6 +135,7 @@ public struct ChatMessage: Sendable, Hashable, Identifiable, Decodable {
         replyTo = extensions?.value("replyMessage", ReplyPreview.self)
         reactions = extensions?.list("reactionSummary", of: Reaction.self) ?? []
         duration = extensions?.double("duration")
+        bubbleId = c.nonEmptyString("chatBubbleId")
     }
 
     public static func == (a: Self, b: Self) -> Bool {

@@ -256,6 +256,11 @@ extension AminoClient {
         return try await perform(endpoint)
     }
 
+    /// A chat bubble skin's details.
+    public func chatBubble(_ bubbleId: String) async throws -> ChatBubble {
+        try await perform(.field("/g/s/chat/chat-bubble/\(bubbleId)", key: "chatBubble"))
+    }
+
     /// Sticker packs the user has turned on, with their stickers.
     public func stickerCollections(ndcId: Int) async throws -> [StickerCollection] {
         try await perform(.list(APIPath.scope(ndcId) + "/sticker-collection",

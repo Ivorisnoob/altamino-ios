@@ -148,17 +148,41 @@ struct MessageRow: View {
         bubbleText(model.message.content ?? "")
     }
 
+    private var skin: BubbleSkin? {
+        guard let base = BubbleSkins.shared.skin(model.message.bubbleId) else { return nil }
+        return model.isMine ? base.mirrored : base
+    }
+
     private func bubbleText(_ text: String) -> some View {
-        bubbleShell {
+        let skin = skin
+        let onDark = skin.map { $0.textIsLight } ?? model.isMine
+        return bubbleShell {
             VStack(alignment: .leading, spacing: 6) {
-                if let reply = model.message.replyTo { ReplyQuote(reply: reply, onDark: model.isMine) }
-                LinkedText(text: text, color: model.isMine ? .white : .black)
+                if let reply = model.message.replyTo { ReplyQuote(reply: reply, onDark: onDark) }
+                LinkedText(text: text, color: skin?.textColor ?? (model.isMine ? .white : .black))
             }
         }
     }
 
-    /// The coloured bubble with its tail, around any content.
-    private func bubbleShell<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+    /// The bubble around any content: the sender's skin when they have one, else the plain bubble with a tail.
+    @ViewBuilder private func bubbleShell<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        if let skin {
+            content()
+                .frame(minWidth: skin.minContentSize.width, minHeight: skin.minContentSize.height, alignment: .leading)
+                .padding(skin.contentInsets)
+                .background(
+                    Image(uiImage: skin.image)
+                        .resizable(capInsets: skin.capInsets, resizingMode: .stretch)
+                )
+                .opacity(model.entry.delivery == .sending ? 0.7 : 1)
+                .task(id: model.message.bubbleId) { await BubbleSkins.shared.load(model.message.bubbleId) }
+        } else {
+            plainShell(content)
+                .task(id: model.message.bubbleId) { await BubbleSkins.shared.load(model.message.bubbleId) }
+        }
+    }
+
+    private func plainShell<Content: View>(_ content: () -> Content) -> some View {
         let tail = model.showsAvatar
         return content()
         .padding(.vertical, 9)

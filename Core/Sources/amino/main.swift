@@ -100,6 +100,17 @@ func line(_ message: ChatMessage) -> String {
         let data = try JSONEncoder.pretty.encode(value)
         print(String(decoding: data, as: UTF8.self))
 
+    case "bubble":
+        // amino bubble <bubbleId>: fetches a bubble skin and lists its pack
+        guard let id = args.first else { fail("usage: amino bubble <bubbleId>") }
+        let bubble = try await client.chatBubble(id)
+        print("\(bubble.name)  custom \(bubble.isCustom)  color \(bubble.textColor ?? "-")  insets \(bubble.contentInsets)  zoom \(bubble.zoomPoint)")
+        if let url = bubble.resourceURL {
+            let (data, _) = try await URLSession.shared.data(from: url)
+            let zip = try ZipReader(data)
+            for (name, file) in zip.entries.sorted(by: { $0.key < $1.key }) { print("  \(name)  \(file.count) bytes") }
+        }
+
     case "stickers":
         for c in try await client.stickerCollections(ndcId: intArg(0, "ndcId")) {
             print("\(c.name)  \(c.stickers.count) stickers  first \(c.stickers.first?.icon?.absoluteString ?? "-")")
