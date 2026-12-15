@@ -13,6 +13,11 @@ struct ChatRoute: Hashable {
         self.thread = thread
     }
 
+    init(ndcId: Int, threadId: String) {
+        self.ndcId = ndcId
+        self.threadId = threadId
+    }
+
     static func == (a: Self, b: Self) -> Bool { a.ndcId == b.ndcId && a.threadId == b.threadId }
     func hash(into h: inout Hasher) { h.combine(ndcId); h.combine(threadId) }
 }
@@ -25,10 +30,17 @@ struct MainTabView: View {
     @Environment(ChatInbox.self) private var inbox
     @State private var tab: Tab = .communities
 
-    enum Tab { case communities, chats }
+    enum Tab { case discover, communities, chats }
 
     var body: some View {
         TabView(selection: $tab) {
+            NavigationStack {
+                DiscoverView()
+                    .withAppDestinations()
+            }
+            .tabItem { Label("Discover", systemImage: "safari.fill") }
+            .tag(Tab.discover)
+
             NavigationStack {
                 CommunitiesView()
                     .withAppDestinations()
@@ -54,7 +66,10 @@ extension View {
             ChatView(route: route)
         }
         .navigationDestination(for: CommunityRoute.self) { route in
-            CommunityChatsView(community: route.community)
+            CommunityHomeView(community: route.community)
+        }
+        .navigationDestination(for: NotificationsRoute.self) { _ in
+            NotificationsView()
         }
         .navigationDestination(for: ProfileRoute.self) { route in
             ProfileView(route: route)
@@ -106,9 +121,13 @@ struct HomeHeader: View {
             .background(Theme.coinBlue, in: Capsule())
             .clipShape(Capsule())
 
-            Image(systemName: "bell.fill")
-                .font(.title3)
-                .frame(width: 32, height: 34)
+            NavigationLink(value: NotificationsRoute()) {
+                Image(systemName: "bell.fill")
+                    .font(.title3)
+                    .frame(width: 32, height: 34)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Notifications")
         }
         .padding(.horizontal, 16)
     }

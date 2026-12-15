@@ -62,6 +62,21 @@ public final class ChatInbox {
         }
     }
 
+    public func isJoined(_ ndcId: Int) -> Bool { communities.contains { $0.ndcId == ndcId } }
+
+    /// Joins a community and adds it to the list.
+    public func join(_ community: Community) async throws {
+        try await session.client.joinCommunity(community.ndcId)
+        if !isJoined(community.ndcId) { communities.append(community) }
+        Task { await list(for: community.ndcId).load() }
+    }
+
+    public func leave(_ ndcId: Int) async throws {
+        try await session.client.leaveCommunity(ndcId)
+        communities.removeAll { $0.ndcId == ndcId }
+        lists[ndcId] = nil
+    }
+
     // MARK: Check-in
 
     public var communitiesToCheckIn: [Community] { communities.filter { !checkedInToday.contains($0.ndcId) } }

@@ -63,8 +63,12 @@ public final class ChatList {
             guard ndc == ndcId, let index = threads.firstIndex(where: { $0.threadId == threadId }) else { return }
             threads[index].lastReadTime = date
         case .threadChanged(let thread):
-            guard thread.ndcId == ndcId, let index = threads.firstIndex(where: { $0.threadId == thread.threadId }) else { return }
-            threads[index] = thread
+            guard thread.ndcId == ndcId else { return }
+            if let index = threads.firstIndex(where: { $0.threadId == thread.threadId }) {
+                threads[index] = thread
+            } else if thread.isMember {
+                threads.insert(thread, at: threads.firstIndex { !$0.isPinned } ?? threads.count)
+            }
             keepPinnedFirst()
         case .left(let ndc, let threadId):
             guard ndc == ndcId else { return }

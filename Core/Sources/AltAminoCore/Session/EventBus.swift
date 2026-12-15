@@ -64,7 +64,7 @@ public enum LoadState: Equatable, Sendable {
 
 extension AminoError {
     /// Wraps whatever was thrown so the UI always gets a message to show.
-    static func wrap(_ error: Error) -> AminoError {
+    public static func wrap(_ error: Error) -> AminoError {
         if let error = error as? AminoError { return error }
         return AminoError(.decoding, message: error.localizedDescription)
     }

@@ -113,6 +113,9 @@ private struct ChatContent: View {
                 })
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
+                if room.thread?.isMember == false {
+                    JoinChatBar(room: room)
+                } else {
                 ChatInputBar(
                     draft: $draft,
                     replyingTo: $replyingTo,
@@ -123,6 +126,7 @@ private struct ChatContent: View {
                     onSendText: send,
                     onSend: send
                 )
+                }
             }
         }
         .task { if room.state == .idle { await room.load() } }
@@ -214,6 +218,41 @@ private struct ChatContent: View {
             // Keep the message that was at the top where it was.
             if let firstId { proxy.scrollTo(firstId, anchor: .top) }
         }
+    }
+}
+
+/// Shown instead of the message bar in a public chat you haven't joined.
+struct JoinChatBar: View {
+    let room: ChatRoom
+    @State private var isJoining = false
+    @State private var error: String?
+
+    var body: some View {
+        VStack(spacing: 6) {
+            if let error {
+                Text(error).font(.caption).foregroundStyle(Theme.unreadRed)
+            }
+            Button {
+                isJoining = true
+                Task {
+                    do { try await room.join(); error = nil } catch { self.error = AminoError.wrap(error).message }
+                    isJoining = false
+                }
+            } label: {
+                ZStack {
+                    Text("Join Chat").font(.system(size: 16, weight: .heavy)).opacity(isJoining ? 0 : 1)
+                    if isJoining { ProgressView().tint(.black) }
+                }
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .background(Theme.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .foregroundStyle(.black)
+            }
+            .buttonStyle(PressableStyle())
+            .disabled(isJoining)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.ultraThinMaterial)
     }
 }
 

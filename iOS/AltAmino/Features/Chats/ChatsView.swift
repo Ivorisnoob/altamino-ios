@@ -232,16 +232,3 @@ struct ChatRow: View {
     }
 }
 
-/// A community's chats, pushed from the Communities grid until the community home exists.
-struct CommunityChatsView: View {
-    @Environment(ChatInbox.self) private var inbox
-    let community: Community
-
-    var body: some View {
-        CommunityThreadList(list: inbox.list(for: community.ndcId))
-            .background(Theme.background)
-            .navigationTitle(community.name)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.visible, for: .navigationBar)
-    }
-}

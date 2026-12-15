@@ -120,6 +120,12 @@ extension AminoClient {
                                  body: ["type": 0, "inviteeUids": [.string(uid)], "initialMessageContent": .null], key: "thread"))
     }
 
+    /// Joins a public chat.
+    public func joinChat(ndcId: Int, threadId: String) async throws {
+        guard let me = credentials?.uid else { throw AminoError(.notSignedIn, message: "Not signed in") }
+        try await perform(.action(.post, APIPath.scope(ndcId) + "/chat/thread/\(threadId)/member/\(me)", body: [:]))
+    }
+
     public func setDoNotDisturb(_ on: Bool, ndcId: Int, threadId: String) async throws {
         guard let me = credentials?.uid else { throw AminoError(.notSignedIn, message: "Not signed in") }
         try await perform(.action(.post, APIPath.scope(ndcId) + "/chat/thread/\(threadId)/member/\(me)/alert", body: ["alertOption": .int(on ? 2 : 1)]))

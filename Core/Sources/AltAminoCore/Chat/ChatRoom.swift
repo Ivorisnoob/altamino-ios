@@ -175,6 +175,19 @@ public final class ChatRoom {
         if let ref = entry.message.clientRefId { outgoing[ref] = nil }
     }
 
+    /// Joins this chat (public chats can be read before joining).
+    public func join() async throws {
+        try await session.client.joinChat(ndcId: ndcId, threadId: threadId)
+        let fresh = try? await session.client.chat(ndcId: ndcId, threadId: threadId)
+        if var fresh {
+            fresh.isMember = true
+            thread = fresh
+            session.publish(.threadChanged(fresh))
+        } else {
+            thread?.isMember = true
+        }
+    }
+
     /// Deletes one of your own sent messages.
     public func delete(_ entry: Entry) async throws {
         guard entry.delivery == .sent, entry.message.uid == session.uid else { return }
