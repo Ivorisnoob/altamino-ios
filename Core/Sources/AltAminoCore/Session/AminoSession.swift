@@ -17,6 +17,8 @@ public final class AminoSession {
     /// The signed-in user's global profile.
     public private(set) var me: UserProfile?
     public private(set) var realtimeState: RealtimeState = .offline
+    /// Coins in the wallet, once loaded.
+    public private(set) var coins: Int?
 
     public let client: AminoClient
     public let realtime: RealtimeConnection
@@ -93,7 +95,10 @@ public final class AminoSession {
 
     public func loadMe() async {
         guard let uid else { return }
-        if let profile = try? await client.profile(uid: uid) { me = profile }
+        async let profile = try? client.profile(uid: uid)
+        async let wallet = try? client.coins()
+        if let profile = await profile { me = profile }
+        if let wallet = await wallet { coins = wallet }
     }
 
     // MARK: - App lifecycle

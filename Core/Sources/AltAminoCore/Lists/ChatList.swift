@@ -77,6 +77,7 @@ public final class ChatList {
         var thread = threads[index]
         if let current = thread.lastMessage?.createdTime, current > message.createdTime { return }
         thread.lastMessage = MessageSummary(message)
+        thread.lastMessageAuthorName = message.author?.nickname
         thread.latestActivityTime = message.createdTime
         if message.uid == session.uid { thread.lastReadTime = message.createdTime }
         threads.remove(at: index)

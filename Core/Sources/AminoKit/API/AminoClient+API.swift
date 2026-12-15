@@ -26,6 +26,24 @@ extension AminoClient {
         try await perform(.list("/g/s/community/suggested", query: [("start", "\(start)"), ("size", "\(size)")], requiresSession: false, key: "communityList"))
     }
 
+    /// Coins in the user's wallet.
+    public func coins() async throws -> Int {
+        try await perform(Endpoint<Int>(.get, "/g/s/wallet") { data in
+            try ResponseReader.decode(data).object("wallet")?.int("totalCoins") ?? 0
+        })
+    }
+
+    /// Checks in to a community for today. Returns false if already checked in today.
+    @discardableResult
+    public func checkIn(ndcId: Int) async throws -> Bool {
+        do {
+            try await perform(.action(.post, "/x\(ndcId)/s/check-in", body: ["timezone": .int(TimeZone.current.secondsFromGMT() / 60)]))
+            return true
+        } catch let error as AminoError where error.code == 2601 {
+            return false
+        }
+    }
+
     // MARK: Chats
 
     /// Chats the user is in, most recently active first. ndcId 0 gives global chats.

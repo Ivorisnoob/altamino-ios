@@ -23,6 +23,10 @@ public struct ChatThread: Sendable, Hashable, Identifiable, Decodable {
     public var background: URL?
     /// Whether the signed-in user is a member (the server's membershipStatus 1).
     public var isMember: Bool
+    /// Co-hosts, who get a "Co-host" tag next to their name.
+    public var coHostIds: [String]
+    /// Who sent the last message, when known (from the members summary or a live message).
+    public var lastMessageAuthorName: String?
 
     public var id: String { threadId }
 
@@ -63,7 +67,14 @@ public struct ChatThread: Sendable, Hashable, Identifiable, Decodable {
         lastReadTime = c.date("lastReadTime")
         background = c.object("extensions")?.value("bm", MediaItem.self)?.url
         isMember = (c.int("membershipStatus") ?? 0) == 1
+        coHostIds = c.object("extensions")?.value("coHost", [String].self) ?? []
+        if let uid = lastMessage?.uid {
+            lastMessageAuthorName = membersSummary.first { $0.uid == uid }?.nickname
+                ?? (host?.uid == uid ? host?.nickname : nil)
+        }
     }
+
+    public var isPublic: Bool { kind == .publicChat }
 
     public static func == (a: Self, b: Self) -> Bool {
         a.threadId == b.threadId && a.lastMessage == b.lastMessage && a.latestActivityTime == b.latestActivityTime

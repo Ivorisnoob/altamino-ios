@@ -1,0 +1,241 @@
+import AltAminoCore
+import SwiftUI
+
+/// The Chats tab: a rail of Recent, Global and each community on the left, chats on the right.
+struct ChatsView: View {
+    @Environment(ChatInbox.self) private var inbox
+    @State private var selection: Selection = .recent
+
+    enum Selection: Hashable {
+        case recent
+        case community(Int) // 0 = global
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            rail
+            Divider().overlay(.white.opacity(0.06))
+            list
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HomeHeader().padding(.vertical, 6).background(.bar)
+        }
+        .background(Theme.background)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private var rail: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                railButton(.recent, label: "Recent") {
+                    Image(systemName: "clock").font(.system(size: 20, weight: .semibold))
+                }
+                railButton(.community(0), label: "Global", unread: inbox.unreadCount(0)) {
+                    Image(systemName: "globe").font(.system(size: 20, weight: .semibold))
+                }
+                Rectangle().fill(.white.opacity(0.12)).frame(width: 28, height: 1)
+                ForEach(inbox.communities) { community in
+                    railButton(.community(community.ndcId), label: nil, unread: inbox.unreadCount(community.ndcId)) {
+                        RemoteImage(url: community.icon, maxPixel: 140)
+                            .frame(width: 42, height: 42)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                }
+            }
+            .padding(.vertical, 12)
+        }
+        .scrollIndicators(.hidden)
+        .frame(width: 66)
+        .background(.black.opacity(0.25))
+    }
+
+    private func railButton<Icon: View>(_ value: Selection, label: String?, unread: Int = 0, @ViewBuilder icon: () -> Icon) -> some View {
+        let selected = selection == value
+        return Button {
+            withAnimation(.snappy) { selection = value }
+        } label: {
+            VStack(spacing: 3) {
+                icon()
+                if let label { Text(label).font(.system(size: 10, weight: .semibold)) }
+            }
+            .frame(width: 54, height: label == nil ? 50 : 52)
+            .foregroundStyle(selected ? .white : Theme.secondaryText)
+            .background(selected ? .white.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(alignment: .topTrailing) {
+                if unread > 0 {
+                    Text("\(unread)")
+                        .font(.system(size: 10, weight: .bold))
+                        .frame(minWidth: 17, minHeight: 17)
+                        .background(Theme.unreadRed, in: Circle())
+                        .foregroundStyle(.white)
+                        .offset(x: 2, y: -2)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder private var list: some View {
+        switch selection {
+        case .recent:
+            ChatThreadList(threads: inbox.recent, showCommunity: true, isLoading: inbox.state.isLoading) {
+                await inbox.load()
+            }
+        case .community(let ndcId):
+            CommunityThreadList(list: inbox.list(for: ndcId))
+        }
+    }
+}
+
+/// One community's joined chats, kept live by its ChatList.
+struct CommunityThreadList: View {
+    let list: ChatList
+
+    var body: some View {
+        ChatThreadList(threads: list.threads, showCommunity: false, isLoading: list.state.isLoading, error: list.state.error) {
+            await list.load()
+        } loadMore: {
+            await list.loadMore()
+        }
+        .task(id: list.ndcId) { if list.state == .idle { await list.load() } }
+    }
+}
+
+struct ChatThreadList: View {
+    @Environment(AminoSession.self) private var session
+    @Environment(ChatInbox.self) private var inbox
+    let threads: [ChatThread]
+    var showCommunity: Bool
+    var isLoading: Bool
+    var error: AminoError? = nil
+    var refresh: () async -> Void
+    var loadMore: (() async -> Void)? = nil
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(threads) { thread in
+                    NavigationLink(value: ChatRoute(thread)) {
+                        ChatRow(thread: thread, me: session.uid,
+                                community: showCommunity ? inbox.community(thread.ndcId) : nil)
+                    }
+                    .buttonStyle(RowPressStyle())
+                    .onAppear {
+                        if thread.id == threads.last?.id, let loadMore { Task { await loadMore() } }
+                    }
+                }
+            }
+        }
+        .overlay {
+            if threads.isEmpty {
+                if isLoading {
+                    ProgressView()
+                } else if let error {
+                    ContentUnavailableView("Couldn't load chats", systemImage: "wifi.exclamationmark", description: Text(error.message))
+                } else {
+                    ContentUnavailableView("No chats yet", systemImage: "bubble.left.and.bubble.right")
+                }
+            }
+        }
+        .refreshable { await refresh() }
+    }
+}
+
+/// Highlights a row while pressed.
+struct RowPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(configuration.isPressed ? Color.white.opacity(0.08) : .clear)
+    }
+}
+
+/// A chat in a list: picture, title, last message, time, unread dot.
+struct ChatRow: View {
+    let thread: ChatThread
+    let me: String?
+    var community: Community?
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(spacing: 3) {
+                RemoteImage(url: thread.displayIcon(me: me), maxPixel: 160)
+                    .frame(width: 50, height: 50)
+                    .clipShape(thread.kind == .privateChat ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: 10, style: .continuous)))
+                    .overlay(alignment: .bottomTrailing) {
+                        if let community {
+                            RemoteImage(url: community.icon, maxPixel: 60)
+                                .frame(width: 18, height: 18)
+                                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Theme.background, lineWidth: 1.5))
+                                .offset(x: 4, y: 4)
+                        }
+                    }
+                    .overlay(alignment: .topTrailing) {
+                        if thread.hasUnread {
+                            Circle().fill(Theme.unreadRed).frame(width: 11, height: 11)
+                                .overlay(Circle().strokeBorder(Theme.background, lineWidth: 2))
+                                .offset(x: 3, y: -3)
+                        }
+                    }
+                if thread.isPublic {
+                    Text("Public Chatroom")
+                        .font(.system(size: 8, weight: .medium))
+                        .foregroundStyle(Theme.tertiaryText)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+            }
+            .frame(width: 58)
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(thread.displayTitle(me: me))
+                        .font(.system(size: 16, weight: .bold))
+                        .lineLimit(1)
+                    Spacer(minLength: 6)
+                    Text(TimeText.relative(thread.latestActivityTime))
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.tertiaryText)
+                        .fixedSize()
+                }
+                Text(preview)
+                    .font(.system(size: 14))
+                    .foregroundStyle(thread.hasUnread ? .white.opacity(0.85) : Theme.secondaryText)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+    }
+
+    private var preview: String {
+        guard let last = thread.lastMessage else { return thread.content ?? "" }
+        let body: String
+        switch last.mediaType {
+        case 100: body = "[Image]"
+        case 103: body = "[Video]"
+        case 110: body = "[Voice note]"
+        case 113: body = "[Sticker]"
+        default: body = last.content ?? ""
+        }
+        if thread.kind != .privateChat, let name = thread.lastMessageAuthorName, last.uid != me {
+            return "\(name): \(body)"
+        }
+        return body
+    }
+}
+
+/// A community's chats, pushed from the Communities grid until the community home exists.
+struct CommunityChatsView: View {
+    @Environment(ChatInbox.self) private var inbox
+    let community: Community
+
+    var body: some View {
+        CommunityThreadList(list: inbox.list(for: community.ndcId))
+            .background(Theme.background)
+            .navigationTitle(community.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.visible, for: .navigationBar)
+    }
+}
