@@ -81,6 +81,16 @@ func line(_ message: ChatMessage) -> String {
         let me = try await client.profile(uid: uid)
         print("\(me.nickname)  uid \(me.uid)  aminoId \(me.aminoId ?? "-")  level \(me.level)  followers \(me.followersCount)")
 
+    case "profile":
+        // amino profile <ndcId> <uid>: profile and the newest wall comments (read-only)
+        let ndc = intArg(0, "ndcId")
+        guard args.count > 1 else { fail("usage: amino profile <ndcId> <uid>") }
+        let p = try await client.profile(uid: args[1], ndcId: ndc)
+        print("\(p.nickname)  LV\(p.level)  rep \(p.reputation)  following \(p.followingCount)  followers \(p.followersCount)  wall \(p.wallCount)  streak \(p.checkInStreak)  followStatus \(p.followingStatus)  bg \(p.background?.absoluteString ?? "-")")
+        for c in try await client.wall(uid: args[1], ndcId: ndc, size: 5) {
+            print("  \(c.author?.nickname ?? "?"): \(c.content.prefix(50))  ♥\(c.votes)\(c.isLiked ? " (liked)" : "")")
+        }
+
     case "suggested":
         for c in try await client.suggestedCommunities(size: 15) {
             print(String(format: "%7d  %@  (%d members)", c.ndcId, c.name, c.membersCount))

@@ -10,6 +10,38 @@ extension AminoClient {
         try await perform(.field(APIPath.scope(ndcId) + "/user-profile/\(uid)", key: "userProfile"))
     }
 
+    /// Follows a user and returns their updated profile.
+    @discardableResult
+    public func follow(uid: String, ndcId: Int = 0) async throws -> UserProfile {
+        try await perform(.field(APIPath.scope(ndcId) + "/user-profile/\(uid)/member", method: .post, body: [:], key: "userProfile"))
+    }
+
+    public func unfollow(uid: String, ndcId: Int = 0) async throws {
+        guard let me = credentials?.uid else { throw AminoError(.notSignedIn, message: "Not signed in") }
+        try await perform(.action(.delete, APIPath.scope(ndcId) + "/user-profile/\(uid)/member/\(me)"))
+    }
+
+    /// Comments on a user's wall, newest first.
+    public func wall(uid: String, ndcId: Int = 0, start: Int = 0, size: Int = 25) async throws -> [Comment] {
+        try await perform(.list(APIPath.scope(ndcId) + "/user-profile/\(uid)/\(ndcId == 0 ? "g-comment" : "comment")",
+                                query: [("sort", "newest"), ("start", "\(start)"), ("size", "\(size)")], key: "commentList"))
+    }
+
+    public func postOnWall(_ text: String, uid: String, ndcId: Int = 0) async throws -> Comment {
+        try await perform(.field(APIPath.scope(ndcId) + "/user-profile/\(uid)/\(ndcId == 0 ? "g-comment" : "comment")",
+                                 method: .post, body: ["content": .string(text), "mediaList": [], "eventSource": "UserProfileView"], key: "comment"))
+    }
+
+    /// Likes or unlikes a wall comment.
+    public func setLiked(_ liked: Bool, comment commentId: String, wallOf uid: String, ndcId: Int = 0) async throws {
+        let path = ndcId == 0 ? "/g/s/user-profile/\(uid)/g-comment/\(commentId)/g-vote" : "/x\(ndcId)/s/user-profile/\(uid)/comment/\(commentId)/vote"
+        if liked {
+            try await perform(.action(.post, path, body: ["value": 1, "eventSource": "UserProfileView"]))
+        } else {
+            try await perform(.action(.delete, path))
+        }
+    }
+
     // MARK: Communities
 
     /// Communities the signed-in user has joined.
@@ -58,6 +90,12 @@ extension AminoClient {
 
     public func chat(ndcId: Int, threadId: String) async throws -> ChatThread {
         try await perform(.field(APIPath.scope(ndcId) + "/chat/thread/\(threadId)", key: "thread"))
+    }
+
+    /// Opens the private chat with a user (the server reuses an existing one).
+    public func startPrivateChat(with uid: String, ndcId: Int) async throws -> ChatThread {
+        try await perform(.field(APIPath.scope(ndcId) + "/chat/thread", method: .post,
+                                 body: ["type": 0, "inviteeUids": [.string(uid)], "initialMessageContent": .null], key: "thread"))
     }
 
     public func chatMembers(ndcId: Int, threadId: String, start: Int = 0, size: Int = 100) async throws -> [UserProfile] {

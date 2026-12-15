@@ -56,21 +56,24 @@ extension View {
         .navigationDestination(for: CommunityRoute.self) { route in
             CommunityChatsView(community: route.community)
         }
+        .navigationDestination(for: ProfileRoute.self) { route in
+            ProfileView(route: route)
+        }
     }
 }
 
 /// The bar at the top of the main tabs: you, search, coins, notifications.
 struct HomeHeader: View {
     @Environment(AminoSession.self) private var session
-    @State private var confirmSignOut = false
 
     var body: some View {
         HStack(spacing: 10) {
-            Menu {
-                if let me = session.me { Text(me.nickname) }
-                Button("Sign Out", role: .destructive) { confirmSignOut = true }
-            } label: {
-                Avatar(url: session.me?.icon, size: 34)
+            if let uid = session.uid {
+                NavigationLink(value: ProfileRoute(uid: uid, ndcId: 0, preview: session.me)) {
+                    Avatar(url: session.me?.icon, size: 34)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("My profile")
             }
 
             HStack(spacing: 6) {
@@ -108,8 +111,5 @@ struct HomeHeader: View {
                 .frame(width: 32, height: 34)
         }
         .padding(.horizontal, 16)
-        .confirmationDialog("Sign out of AltAmino?", isPresented: $confirmSignOut, titleVisibility: .visible) {
-            Button("Sign Out", role: .destructive) { Task { await session.signOut() } }
-        }
     }
 }

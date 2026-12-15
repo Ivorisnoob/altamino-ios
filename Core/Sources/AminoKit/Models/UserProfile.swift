@@ -15,6 +15,12 @@ public struct UserProfile: Sendable, Hashable, Identifiable, Decodable {
     public var followersCount: Int
     public var followingCount: Int
     public var postsCount: Int
+    /// Comments on the user's wall.
+    public var wallCount: Int
+    /// Days in a row the user checked in to this community.
+    public var checkInStreak: Int
+    /// Bit 1: you follow them. Bit 2: they follow you.
+    public var followingStatus: Int
     public var onlineStatus: Int
     public var isVerified: Bool
     public var createdTime: Date?
@@ -29,6 +35,8 @@ public struct UserProfile: Sendable, Hashable, Identifiable, Decodable {
 
     public var id: String { uid }
     public var isOnline: Bool { onlineStatus == 1 }
+    public var isFollowing: Bool { followingStatus & 1 != 0 }
+    public var followsYou: Bool { followingStatus & 2 != 0 }
 
     public enum Role: Int, Sendable {
         case leader = 100, curator = 101, agent = 102
@@ -99,6 +107,9 @@ public struct UserProfile: Sendable, Hashable, Identifiable, Decodable {
         followersCount = 0
         followingCount = 0
         postsCount = 0
+        wallCount = 0
+        checkInStreak = 0
+        followingStatus = 0
         onlineStatus = 0
         isVerified = false
         media = []
@@ -122,6 +133,9 @@ public struct UserProfile: Sendable, Hashable, Identifiable, Decodable {
         followersCount = c.int("membersCount") ?? 0
         followingCount = c.int("joinedCount") ?? 0
         postsCount = (c.int("blogsCount") ?? 0) + (c.int("postsCount") ?? 0)
+        wallCount = c.int("commentsCount") ?? 0
+        checkInStreak = c.int("consecutiveCheckInDays") ?? 0
+        followingStatus = c.int("followingStatus") ?? 0
         onlineStatus = c.int("onlineStatus") ?? 0
         isVerified = c.bool("isNicknameVerified") ?? false
         createdTime = c.date("createdTime")

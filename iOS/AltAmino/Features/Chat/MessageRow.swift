@@ -46,7 +46,12 @@ struct MessageRow: View {
 
     @ViewBuilder private var avatarColumn: some View {
         if model.showsAvatar {
-            Avatar(url: model.message.author?.icon, size: avatarSize)
+            if let author = model.message.author {
+                NavigationLink(value: ProfileRoute(author)) { Avatar(url: author.icon, size: avatarSize) }
+                    .buttonStyle(.plain)
+            } else {
+                Avatar(url: nil, size: avatarSize)
+            }
         } else {
             Color.clear.frame(width: avatarSize, height: 1)
         }
@@ -55,8 +60,15 @@ struct MessageRow: View {
     private var header: some View {
         let author = model.message.author
         return HStack(spacing: 5) {
-            NameText(user: author, fallback: "Member")
-                .readableOnImages()
+            Group {
+                if let author {
+                    NavigationLink(value: ProfileRoute(author)) { NameText(user: author) }
+                        .buttonStyle(.plain)
+                } else {
+                    NameText(user: nil, fallback: "Member")
+                }
+            }
+            .readableOnImages()
             if let level = author?.level, level > 0 { LevelBadge(level: level) }
             ForEach(tags, id: \.label) { RoleTag(kind: $0) }
         }
