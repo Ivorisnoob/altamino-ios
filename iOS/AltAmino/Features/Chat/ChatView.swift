@@ -358,6 +358,13 @@ struct ChatInputBar: View {
     private var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
+        bar.onDisappear {
+            // Leaving the chat mid-recording throws the note away and frees the mic.
+            if recorder.state == .recording { recorder.cancel() }
+        }
+    }
+
+    private var bar: some View {
         VStack(spacing: 0) {
             if !typingNames.isEmpty {
                 Text(typingText)

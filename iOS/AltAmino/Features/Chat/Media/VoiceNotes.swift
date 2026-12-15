@@ -75,6 +75,7 @@ final class VoiceRecorder {
 
     @ObservationIgnored private var recorder: AVAudioRecorder?
     @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var stoppedDuration: Double?
     @ObservationIgnored private var url: URL?
 
     func start() async {
@@ -116,13 +117,19 @@ final class VoiceRecorder {
         let level = CGFloat(max(0, min(1, (power + 50) / 50)))
         levels.append(level)
         if levels.count > 60 { levels.removeFirst(levels.count - 60) }
-        if elapsed >= Self.maxDuration { _ = finish() }
+        if elapsed >= Self.maxDuration {
+            // Stop at the limit but keep the note, so it can still be sent.
+            stoppedDuration = elapsed
+            recorder.stop()
+            timer?.invalidate()
+            timer = nil
+        }
     }
 
     /// Stops and returns the recording (nil if it was too short to keep).
     func finish() -> (Data, Double)? {
         guard let recorder, let url else { cancel(); return nil }
-        let duration = recorder.currentTime
+        let duration = stoppedDuration ?? recorder.currentTime
         recorder.stop()
         cleanUp()
         defer { try? FileManager.default.removeItem(at: url) }
@@ -141,6 +148,7 @@ final class VoiceRecorder {
         timer = nil
         recorder = nil
         url = nil
+        stoppedDuration = nil
         state = state == .denied ? .denied : .idle
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }

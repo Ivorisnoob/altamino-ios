@@ -8,8 +8,9 @@ A native client for AltAmino, built from scratch.
   - **AminoKit** talks to the servers: request signing and device IDs, sessions that renew
     themselves, the API calls, the models, and the realtime websocket. No UI, no app state.
   - **AltAminoCore** is the app state on top of it: `AminoSession` (sign-in, launch restore,
-    realtime), `CommunityList`, `ChatList` and `ChatRoom`. All `@Observable` and
-    `@MainActor`, so SwiftUI on iOS and macOS can use them directly.
+    realtime), `ChatInbox` (every community's chats), `ChatList`, `ChatRoom` (+ `ChatSettings`),
+    `ProfileModel`, `PostFeed`/`PostModel`, `NotificationList` and `StickerLibrary`. All
+    `@Observable` and `@MainActor`, so SwiftUI on iOS and macOS can use them directly.
   - **amino** is a command line tool over the core, for checking it against the live server from a Mac.
 - `iOS/`: the iPhone app (UI only; everything else comes from Core).
 
@@ -30,6 +31,9 @@ A native client for AltAmino, built from scratch.
 - **Sending.** A message shows at once as "sending" and is swapped for the server's copy by
   its `clientRefId`, whether the send call or the websocket answers first. Failed messages
   stay with a retry.
+- **Cache.** The last good answer for joined communities, chat lists and each chat's newest
+  messages is kept on disk per account (cleared on sign out), so screens open instantly and
+  refresh behind.
 - **Lenient decoding.** The server is a reimplementation and field types vary, so models read
   every field leniently and lists skip items that don't decode instead of failing.
 
@@ -42,6 +46,32 @@ swift run amino login you@example.com   # asks for the password
 swift run amino communities
 swift run amino chats <ndcId>
 swift run amino room <ndcId> <threadId> # live chat in the terminal
+swift run amino profile <ndcId> <uid>    # profile and wall
+swift run amino posts <ndcId>            # newest posts
+swift run amino stickers <ndcId>         # your sticker packs
+swift run amino notifications [ndcId]
+swift run amino bubble <bubbleId>        # a chat bubble skin and its pack
+swift run amino get <path> [k=v ...]     # raw GET, prints JSON
 ```
 
 The CLI keeps its session in `~/Library/Application Support/AltAmino/cli-session.json`.
+
+## The app
+
+Tabs: Discover, Communities, Chats. Building an IPA for sideloading: `scripts/build-ipa.sh [out.ipa]`.
+
+- **Discover:** suggested communities and search; community pages with join/leave.
+- **Communities:** the grid with unread counts and "Check in to all".
+- **Community page:** a posts feed (read, like, comment, write with photos), your chats and public chats.
+- **Chats:** a rail of Recent, Global and each community, plus a button to start a private or group chat.
+- **Chat:**
+  - live messages, typing and read receipts;
+  - text, photos, stickers and voice notes; replies, reactions, delete, links;
+  - YouTube and video cards, a full-screen photo viewer;
+  - name colours, LV badges and role tags, and store bubble skins;
+  - jump to the newest message, and a Join button for public chats you haven't joined.
+- **Chat settings:** members, Do Not Disturb, Pin, Change Background (hosts), Leave.
+- **Profile:** effects, follow, chat, wall with likes, follower lists, Edit Profile, Settings.
+- **Notifications:** from every community, opening the chat or person.
+
+Not built yet: voice/video calls and live rooms, the Store, quizzes and polls, wikis, avatar frames.

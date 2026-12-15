@@ -19,6 +19,7 @@ struct NotificationsView: View {
         }
         .background(Theme.background)
         .navigationTitle("Notifications")
+        .toolbar(.visible, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .task {

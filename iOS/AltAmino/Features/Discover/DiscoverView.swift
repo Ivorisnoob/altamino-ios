@@ -91,11 +91,13 @@ struct DiscoverView: View {
         .refreshable { await loadSuggested(force: true) }
         .task(id: query) {
             let text = query.trimmingCharacters(in: .whitespaces)
-            guard !text.isEmpty else { results = []; return }
+            guard !text.isEmpty else { results = []; isSearching = false; return }
             isSearching = true
             try? await Task.sleep(for: .milliseconds(350))
             guard !Task.isCancelled else { return }
-            results = (try? await session.client.searchCommunities(text)) ?? []
+            let found = (try? await session.client.searchCommunities(text)) ?? []
+            guard !Task.isCancelled else { return }
+            results = found
             isSearching = false
         }
     }

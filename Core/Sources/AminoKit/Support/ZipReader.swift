@@ -22,7 +22,7 @@ public struct ZipReader: Sendable {
         var offset = u32(eocd + 16)
         var entries: [String: Data] = [:]
         for _ in 0..<count {
-            guard u32(offset) == 0x0201_4B50 else { break }
+            guard offset + 46 <= bytes.count, u32(offset) == 0x0201_4B50 else { break }
             let method = u16(offset + 10)
             let compressedSize = u32(offset + 20)
             let size = u32(offset + 24)
@@ -33,7 +33,7 @@ public struct ZipReader: Sendable {
             let name = String(decoding: bytes[(offset + 46)..<min(bytes.count, offset + 46 + nameLength)], as: UTF8.self)
             offset += 46 + nameLength + extraLength + commentLength
 
-            guard u32(localHeader) == 0x0403_4B50 else { continue }
+            guard localHeader + 30 <= bytes.count, u32(localHeader) == 0x0403_4B50 else { continue }
             let start = localHeader + 30 + u16(localHeader + 26) + u16(localHeader + 28)
             guard start + compressedSize <= bytes.count, !name.hasSuffix("/") else { continue }
             let raw = Data(bytes[start..<(start + compressedSize)])
@@ -52,6 +52,7 @@ public struct ZipReader: Sendable {
     /// Raw DEFLATE (what zip uses); Apple's COMPRESSION_ZLIB is exactly that.
     private static func inflate(_ data: Data, size: Int) -> Data? {
         guard size > 0, size < 50_000_000 else { return size == 0 ? Data() : nil }
+        guard !data.isEmpty else { return nil }
         var output = Data(count: size)
         let written = output.withUnsafeMutableBytes { dst in
             data.withUnsafeBytes { src in

@@ -14,7 +14,7 @@ public final class ChatInbox {
     public private(set) var isCheckingIn = false
 
     @ObservationIgnored private let session: AminoSession
-    private var lists: [Int: ChatList] = [:]
+    @ObservationIgnored private var lists: [Int: ChatList] = [:]
 
     public init(session: AminoSession) {
         self.session = session

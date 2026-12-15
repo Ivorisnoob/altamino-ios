@@ -49,7 +49,8 @@ final class BubbleSkins {
     func load(_ id: String?) async {
         guard let id, id != ChatBubble.defaultId, !attempted.contains(id), let client else { return }
         attempted.insert(id)
-        guard let bubble = try? await client.chatBubble(id), bubble.isCustom, let url = bubble.resourceURL else { return }
+        guard let bubble = try? await client.chatBubble(id) else { attempted.remove(id); return }
+        guard bubble.isCustom, let url = bubble.resourceURL else { return }
         let skin = await Task.detached(priority: .utility) { () -> BubbleSkin? in
             guard let (data, _) = try? await URLSession.shared.data(from: url),
                   let zip = try? ZipReader(data),
@@ -57,7 +58,7 @@ final class BubbleSkins {
                   let image = UIImage(data: png, scale: 2) else { return nil }
             return Self.makeSkin(image: image, bubble: bubble)
         }.value
-        if let skin { skins[id] = skin }
+        if let skin { skins[id] = skin } else { attempted.remove(id) }
     }
 
     nonisolated private static func makeSkin(image: UIImage, bubble: ChatBubble) -> BubbleSkin {

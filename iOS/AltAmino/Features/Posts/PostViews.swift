@@ -91,7 +91,7 @@ private struct PostDetailContent: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            LazyVStack(alignment: .leading, spacing: 14) {
                 if let cover = post.cover, !post.content.contains("[IMG=") || post.media.isEmpty {
                     RemoteImage(url: cover, maxPixel: 1400)
                         .frame(height: 230)

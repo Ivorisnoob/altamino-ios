@@ -27,7 +27,8 @@ public final class ChatRoom {
     public internal(set) var thread: ChatThread?
     public private(set) var entries: [Entry] = []
     public private(set) var state: LoadState = .idle
-    public private(set) var hasOlder = true
+    /// False until the first fresh page says there is more.
+    public private(set) var hasOlder = false
     public private(set) var isLoadingOlder = false
     /// Other people typing right now.
     public private(set) var typingUsers: [UserProfile] = []
@@ -55,6 +56,7 @@ public final class ChatRoom {
     /// What each pending message carries, by clientRefId, for sending and retrying.
     @ObservationIgnored private var outgoing: [Int: (OutgoingContent, String?)] = [:]
     @ObservationIgnored private var typingExpiry: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var reacting: Set<String> = []
 
     init(session: AminoSession, ndcId: Int, threadId: String, thread: ChatThread?) {
         self.session = session
@@ -80,6 +82,10 @@ public final class ChatRoom {
             let page = try await session.client.messages(ndcId: ndcId, threadId: threadId)
             if !hasLoadedFresh {
                 hasLoadedFresh = true
+                // The cached page may be stale or far behind: start over from the server's copy,
+                // keeping only messages still being sent.
+                entries.removeAll { $0.delivery == .sent }
+                knownIds.removeAll()
                 olderPageToken = page.nextPageToken
                 hasOlder = page.nextPageToken != nil
             }
@@ -207,7 +213,12 @@ public final class ChatRoom {
 
     /// Adds or removes your emoji reaction on a message, showing the change at once.
     public func toggleReaction(_ emoji: String, on entry: Entry) async {
-        guard entry.delivery == .sent, let index = entries.firstIndex(where: { $0.id == entry.id }) else { return }
+        let messageId = entry.message.messageId
+        // One change per message at a time, so a quick double tap can't race itself.
+        guard entry.delivery == .sent, !reacting.contains(messageId),
+              let index = entries.firstIndex(where: { $0.id == entry.id }) else { return }
+        reacting.insert(messageId)
+        defer { reacting.remove(messageId) }
         let before = entries[index].message.reactions
         var reactions = before
         let key = "emoji:\(emoji)"
@@ -222,7 +233,6 @@ public final class ChatRoom {
             reactions.append(ChatMessage.Reaction(emoji: emoji, count: 1, isMine: true))
         }
         entries[index].message.reactions = reactions
-        let messageId = entry.message.messageId
         do {
             let fresh = try await session.client.react(emoji, add: adding, ndcId: ndcId, threadId: threadId, messageId: messageId)
             if let i = entries.firstIndex(where: { $0.message.messageId == messageId }) { entries[i].message.reactions = fresh }
