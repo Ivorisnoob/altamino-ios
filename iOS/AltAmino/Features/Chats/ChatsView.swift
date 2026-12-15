@@ -5,6 +5,8 @@ import SwiftUI
 struct ChatsView: View {
     @Environment(ChatInbox.self) private var inbox
     @State private var selection: Selection = .recent
+    @State private var newChat = false
+    @State private var openChat: ChatRoute?
 
     enum Selection: Hashable {
         case recent
@@ -17,11 +19,34 @@ struct ChatsView: View {
             Divider().overlay(.white.opacity(0.06))
             list
         }
+        .overlay(alignment: .bottomTrailing) {
+            Button { newChat = true } label: {
+                Image(systemName: "square.and.pencil")
+                    .font(.system(size: 21, weight: .bold))
+                    .foregroundStyle(.black)
+                    .frame(width: 56, height: 56)
+                    .background(Theme.accent, in: Circle())
+                    .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
+            }
+            .buttonStyle(PressableStyle())
+            .padding(20)
+            .accessibilityLabel("New chat")
+        }
         .safeAreaInset(edge: .top, spacing: 0) {
             HomeHeader().padding(.vertical, 6).background(.bar)
         }
         .background(Theme.background)
         .toolbar(.hidden, for: .navigationBar)
+        .sheet(isPresented: $newChat) {
+            NewChatView(ndcId: newChatCommunity) { thread in openChat = ChatRoute(thread) }
+        }
+        .navigationDestination(item: $openChat) { ChatView(route: $0) }
+    }
+
+    /// New chats start in the community picked on the rail (global for Recent).
+    private var newChatCommunity: Int {
+        if case .community(let ndc) = selection { return ndc }
+        return 0
     }
 
     private var rail: some View {

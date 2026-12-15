@@ -125,7 +125,11 @@ public actor AminoClient {
         var request = URLRequest(url: url)
         request.httpMethod = endpoint.method.rawValue
         applyHeaders(to: &request)
-        if var body = endpoint.body {
+        if let upload = endpoint.upload {
+            request.httpBody = upload.data
+            request.setValue(upload.contentType, forHTTPHeaderField: "Content-Type")
+            request.setValue(Signing.signature(for: upload.data), forHTTPHeaderField: "NDC-MSG-SIG")
+        } else if var body = endpoint.body {
             body["timestamp"] = .int(Int(serverDate.timeIntervalSince1970 * 1000))
             let data = try JSONEncoder().encode(body)
             request.httpBody = data

@@ -47,6 +47,27 @@ public final class ChatSettings {
         await change(\.isPinned, to: on) { client, ndc, id in try await client.setPinned(on, ndcId: ndc, threadId: id) }
     }
 
+    /// Whether you can change the chat's background (hosts and co-hosts).
+    public var canEditChat: Bool {
+        guard let uid = session.uid, let thread else { return false }
+        return thread.host?.uid == uid || thread.coHostIds.contains(uid)
+    }
+
+    public func setBackground(_ jpeg: Data) async {
+        guard !isWorking else { return }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            try await session.client.setChatBackground(jpeg, ndcId: room.ndcId, threadId: room.threadId)
+            if let fresh = try? await session.client.chat(ndcId: room.ndcId, threadId: room.threadId) {
+                room.thread = fresh
+                session.publish(.threadChanged(fresh))
+            }
+        } catch {
+            actionError = .wrap(error)
+        }
+    }
+
     /// Leaves the chat. Returns true once the server agrees.
     @discardableResult
     public func leave() async -> Bool {

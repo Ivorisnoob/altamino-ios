@@ -21,6 +21,16 @@ extension AminoClient {
         try await perform(.action(.delete, APIPath.scope(ndcId) + "/user-profile/\(uid)/member/\(me)"))
     }
 
+    /// People a user follows.
+    public func following(uid: String, ndcId: Int = 0, start: Int = 0, size: Int = 100) async throws -> [UserProfile] {
+        try await perform(.list(APIPath.scope(ndcId) + "/user-profile/\(uid)/joined", query: [("start", "\(start)"), ("size", "\(size)")], key: "userProfileList"))
+    }
+
+    /// People who follow a user.
+    public func followers(uid: String, ndcId: Int = 0, start: Int = 0, size: Int = 100) async throws -> [UserProfile] {
+        try await perform(.list(APIPath.scope(ndcId) + "/user-profile/\(uid)/member", query: [("start", "\(start)"), ("size", "\(size)")], key: "userProfileList"))
+    }
+
     /// Comments on a user's wall, newest first.
     public func wall(uid: String, ndcId: Int = 0, start: Int = 0, size: Int = 25) async throws -> [Comment] {
         try await perform(.list(APIPath.scope(ndcId) + "/user-profile/\(uid)/\(ndcId == 0 ? "g-comment" : "comment")",
@@ -40,6 +50,21 @@ extension AminoClient {
         } else {
             try await perform(.action(.delete, path))
         }
+    }
+
+    /// Uploads a JPEG and returns its link, for avatars and backgrounds.
+    public func uploadImage(_ jpeg: Data) async throws -> URL {
+        try await perform(.upload(jpeg, contentType: "image/jpeg"))
+    }
+
+    /// Changes your nickname, bio and/or avatar (in one community, or globally for ndcId 0).
+    public func updateProfile(ndcId: Int = 0, nickname: String? = nil, bio: String? = nil, icon: URL? = nil) async throws -> UserProfile {
+        guard let me = credentials?.uid else { throw AminoError(.notSignedIn, message: "Not signed in") }
+        var body: [String: JSONValue] = [:]
+        if let nickname { body["nickname"] = .string(nickname) }
+        if let bio { body["content"] = .string(bio) }
+        if let icon { body["icon"] = .string(icon.absoluteString) }
+        return try await perform(.field(APIPath.scope(ndcId) + "/user-profile/\(me)", method: .post, body: body, key: "userProfile"))
     }
 
     // MARK: Communities
@@ -114,10 +139,24 @@ extension AminoClient {
         try await perform(.field(APIPath.scope(ndcId) + "/chat/thread/\(threadId)", key: "thread"))
     }
 
+    /// Starts a group chat with these people.
+    public func startGroupChat(with uids: [String], title: String, ndcId: Int) async throws -> ChatThread {
+        try await perform(.field(APIPath.scope(ndcId) + "/chat/thread", method: .post,
+                                 body: ["type": 1, "inviteeUids": .array(uids.map { .string($0) }), "title": .string(title),
+                                        "initialMessageContent": .null], key: "thread"))
+    }
+
     /// Opens the private chat with a user (the server reuses an existing one).
     public func startPrivateChat(with uid: String, ndcId: Int) async throws -> ChatThread {
         try await perform(.field(APIPath.scope(ndcId) + "/chat/thread", method: .post,
                                  body: ["type": 0, "inviteeUids": [.string(uid)], "initialMessageContent": .null], key: "thread"))
+    }
+
+    /// Sets a chat's background (hosts and co-hosts only).
+    public func setChatBackground(_ jpeg: Data, ndcId: Int, threadId: String) async throws {
+        guard let me = credentials?.uid else { throw AminoError(.notSignedIn, message: "Not signed in") }
+        try await perform(.action(.post, APIPath.scope(ndcId) + "/chat/thread/\(threadId)/member/\(me)/background",
+                                  body: ["mediaUploadValue": .string(jpeg.base64EncodedString())]))
     }
 
     /// Joins a public chat.

@@ -93,6 +93,11 @@ public final class AminoSession {
         Task { await realtime.stop() }
     }
 
+    /// Your profile changed (from editing it).
+    func didUpdate(_ profile: UserProfile) {
+        if profile.uid == uid && profile.ndcId == 0 { me = profile }
+    }
+
     public func loadMe() async {
         guard let uid else { return }
         async let profile = try? client.profile(uid: uid)

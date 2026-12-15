@@ -1,4 +1,5 @@
 import AltAminoCore
+import PhotosUI
 import SwiftUI
 
 /// The gear screen: the chat's banner, its members, Do Not Disturb, Pin and Leave.
@@ -7,6 +8,7 @@ struct ChatSettingsView: View {
     @Environment(AminoSession.self) private var session
     @State var settings: ChatSettings
     @State private var confirmLeave = false
+    @State private var backgroundItem: PhotosPickerItem?
 
     private var thread: ChatThread? { settings.thread }
 
@@ -23,9 +25,19 @@ struct ChatSettingsView: View {
                     toggleRow("Pin to My Chats", icon: "pin.fill", tint: Color(hex: "#FF9F0A"), isOn: Binding(
                         get: { settings.thread?.isPinned ?? false },
                         set: { on in Task { await settings.setPinned(on) } }))
+                    if settings.canEditChat {
+                        Divider().overlay(.white.opacity(0.08)).padding(.leading, 56)
+                        let url = thread?.background
+                        let working = settings.isWorking
+                        PhotosPicker(selection: $backgroundItem, matching: .images) {
+                            BackgroundRowLabel(url: url, isWorking: working)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
                 .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .padding(.horizontal, 16)
+
 
                 Button { confirmLeave = true } label: {
                     ZStack {
@@ -49,6 +61,15 @@ struct ChatSettingsView: View {
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .task { if settings.membersState == .idle { await settings.loadMembers() } }
+        .onChange(of: backgroundItem) { _, item in
+            guard let item else { return }
+            backgroundItem = nil
+            Task {
+                guard let data = try? await item.loadTransferable(type: Data.self),
+                      let jpeg = await Task.detached(operation: { PhotoEncoder.jpeg(from: data, maxPixel: 1600) }).value else { return }
+                await settings.setBackground(jpeg)
+            }
+        }
         .confirmationDialog("Leave this conversation?", isPresented: $confirmLeave, titleVisibility: .visible) {
             Button("Leave", role: .destructive) { Task { await settings.leave() } }
         } message: {
@@ -168,4 +189,33 @@ struct ChatSettingsView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
     }
+}
+
+private struct BackgroundRowLabel: View {
+    let url: URL?
+    let isWorking: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "photo.fill")
+                .font(.system(size: 14, weight: .semibold))
+                .frame(width: 30, height: 30)
+                .background(Color(hex: "#34C759"), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .foregroundStyle(.white)
+            Text("Change Background").font(.system(size: 16, weight: .medium))
+            Spacer()
+            if isWorking {
+                ProgressView()
+            } else {
+                RemoteImage(url: url, maxPixel: 120)
+                    .frame(width: 34, height: 34)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.tertiaryText)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+    }
+
 }

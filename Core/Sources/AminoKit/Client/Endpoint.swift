@@ -12,7 +12,14 @@ public struct Endpoint<Response: Sendable>: Sendable {
     public var query: [(String, String)]
     /// The JSON body of a POST. The client adds the timestamp and signs it.
     public var body: [String: JSONValue]?
+    /// Raw bytes to POST instead of JSON (media uploads), with their content type.
+    public var upload: Upload?
     public var requiresSession: Bool
+
+    public struct Upload: Sendable {
+        public var data: Data
+        public var contentType: String
+    }
     let decode: @Sendable (Data) throws -> Response
 
     public init(
@@ -65,6 +72,20 @@ extension Endpoint {
         Endpoint(method, path, query: query, body: method == .post ? (body ?? [:]) : body, requiresSession: requiresSession) { data in
             try ResponseReader.decode(data).list(key, of: Item.self)
         }
+    }
+}
+
+extension Endpoint where Response == URL {
+    /// Uploads an image (or other file) and returns where the server put it.
+    public static func upload(_ data: Data, contentType: String, path: String = "/g/s/media/upload") -> Endpoint<URL> {
+        var endpoint = Endpoint<URL>(.post, path) { data in
+            guard let url = try ResponseReader.decode(data).url("mediaValue") else {
+                throw AminoError(.decoding, message: "The upload didn't return a link.")
+            }
+            return url
+        }
+        endpoint.upload = Upload(data: data, contentType: contentType)
+        return endpoint
     }
 }
 

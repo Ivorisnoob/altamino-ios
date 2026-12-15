@@ -115,6 +115,23 @@ public final class ProfileModel {
         }
     }
 
+    /// Saves your nickname, bio and (optionally) a new avatar.
+    @discardableResult
+    public func saveEdits(nickname: String, bio: String, avatarJPEG: Data?) async -> Bool {
+        guard isMe else { return false }
+        do {
+            var icon: URL?
+            if let avatarJPEG { icon = try await session.client.uploadImage(avatarJPEG) }
+            let updated = try await session.client.updateProfile(ndcId: ndcId, nickname: nickname, bio: bio, icon: icon)
+            profile = updated
+            session.didUpdate(updated)
+            return true
+        } catch {
+            actionError = .wrap(error)
+            return false
+        }
+    }
+
     /// The private chat with this user, created if needed.
     public func privateChat() async -> ChatThread? {
         do {

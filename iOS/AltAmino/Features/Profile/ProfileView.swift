@@ -48,6 +48,7 @@ private struct ProfileContent: View {
     @State private var isPosting = false
     @State private var confirmSignOut = false
     @State private var followTick = 0
+    @State private var editing = false
     @FocusState private var composing: Bool
 
     private var profile: UserProfile? { model.profile }
@@ -69,6 +70,15 @@ private struct ProfileContent: View {
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .background { backdrop }
+        .overlay(alignment: .top) {
+            if let effect = profile?.profileEffect, effect.animationURL == nil {
+                ProfileEffectView(effectId: effect.effectId)
+                    .frame(height: 520)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+            }
+        }
+        .sheet(isPresented: $editing) { EditProfileView(model: model) }
         .safeAreaInset(edge: .top, spacing: 0) { header }
         .refreshable { await model.load() }
         .task { if model.state == .idle { await model.load() } }
@@ -184,7 +194,20 @@ private struct ProfileContent: View {
                 .padding(.horizontal, 32)
             }
 
-            if !model.isMe { actions.padding(.top, 6) }
+            if model.isMe {
+                Button { editing = true } label: {
+                    Label("Edit Profile", systemImage: "pencil")
+                        .font(.system(size: 14, weight: .bold))
+                        .padding(.horizontal, 18)
+                        .frame(height: 36)
+                        .overlay(Capsule().strokeBorder(Theme.accent, lineWidth: 1.5))
+                        .foregroundStyle(Theme.accent)
+                }
+                .buttonStyle(PressableStyle())
+                .padding(.top, 6)
+            } else {
+                actions.padding(.top, 6)
+            }
         }
         .padding(.top, 4)
         .frame(maxWidth: .infinity)
