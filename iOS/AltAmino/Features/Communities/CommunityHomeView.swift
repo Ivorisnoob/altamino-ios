@@ -10,6 +10,7 @@ struct CommunityHomeView: View {
 
     @State private var tab: Tab = .posts
     @State private var feed: PostFeed?
+    @State private var composing = false
     @State private var publicChats: [ChatThread] = []
     @State private var publicState: LoadState = .idle
     @State private var isJoining = false
@@ -163,6 +164,20 @@ struct CommunityHomeView: View {
     @ViewBuilder private var posts: some View {
         if let feed {
             LazyVStack(spacing: 12) {
+                if joined {
+                    Button { composing = true } label: {
+                        HStack(spacing: 10) {
+                            Avatar(url: session.me?.icon, size: 30)
+                            Text("Write a post…").foregroundStyle(Theme.secondaryText)
+                            Spacer()
+                            Image(systemName: "square.and.pencil").foregroundStyle(Theme.accent)
+                        }
+                        .padding(12)
+                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .buttonStyle(PressableStyle())
+                    .sheet(isPresented: $composing) { ComposePostView(feed: feed, communityName: community.name) }
+                }
                 ForEach(feed.posts) { post in
                     NavigationLink(value: PostRoute(post: post)) { PostRow(post: post) }
                         .buttonStyle(PressableStyle())

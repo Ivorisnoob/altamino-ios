@@ -77,6 +77,9 @@ extension View {
         .navigationDestination(for: PostRoute.self) { route in
             PostDetailView(route: route)
         }
+        .navigationDestination(for: SettingsRoute.self) { _ in
+            SettingsView()
+        }
         .navigationDestination(for: ProfileRoute.self) { route in
             ProfileView(route: route)
         }

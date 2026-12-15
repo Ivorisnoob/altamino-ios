@@ -158,7 +158,7 @@ private struct ChatContent: View {
                     replyingTo: $replyingTo,
                     typingNames: room.typingUsers.map(\.nickname),
                     focused: $inputFocused,
-                    stickers: stickerLibrary,
+                    stickers: stickers ?? StickerLibrary(session: session, ndcId: room.ndcId),
                     onTyping: { room.userIsTyping() },
                     onSendText: send,
                     onSend: send
@@ -166,7 +166,10 @@ private struct ChatContent: View {
                 }
             }
         }
-        .task { if room.state == .idle { await room.load() } }
+        .task {
+            if stickers == nil { stickers = StickerLibrary(session: session, ndcId: room.ndcId) }
+            if room.state == .idle { await room.load() }
+        }
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(item: $settings) { ChatSettingsView(settings: $0) }
         .onChange(of: settings?.hasLeft) { _, left in
@@ -230,12 +233,6 @@ private struct ChatContent: View {
         }
     }
 
-    private var stickerLibrary: StickerLibrary {
-        if let stickers { return stickers }
-        let library = StickerLibrary(session: session, ndcId: room.ndcId)
-        Task { @MainActor in stickers = library }
-        return library
-    }
 
     private func send(_ content: OutgoingContent) {
         let reply = replyingTo

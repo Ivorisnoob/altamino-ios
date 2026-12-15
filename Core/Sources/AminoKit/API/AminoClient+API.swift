@@ -146,6 +146,26 @@ extension AminoClient {
         try await perform(.field("/x\(ndcId)/s/blog/\(blogId)", key: "blog"))
     }
 
+    /// Publishes a post with a title, text and pictures (JPEG data, uploaded first and placed after the text).
+    public func createPost(ndcId: Int, title: String, content: String, images: [Data]) async throws {
+        var media: [JSONValue] = []
+        var body = content
+        for (index, jpeg) in images.enumerated() {
+            let url = try await uploadImage(jpeg)
+            let key = "img\(index + 1)-\(Int.random(in: 1000...9999))"
+            media.append([100, .string(url.absoluteString), nil, .string(key)])
+            body += "\n[IMG=\(key)]"
+        }
+        try await perform(.action(.post, "/x\(ndcId)/s/blog", body: [
+            "type": 0,
+            "title": .string(title),
+            "content": .string(body),
+            "mediaList": .array(media),
+            "extensions": ["fansOnly": false],
+            "eventSource": "GlobalComposeMenu",
+        ]))
+    }
+
     public func setPostLiked(_ liked: Bool, ndcId: Int, blogId: String) async throws {
         let path = "/x\(ndcId)/s/blog/\(blogId)/vote"
         if liked {

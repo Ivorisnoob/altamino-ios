@@ -47,6 +47,12 @@ public final class PostFeed {
         }
     }
 
+    /// Publishes a post, then reloads the feed so it shows at the top.
+    public func publish(title: String, content: String, images: [Data]) async throws {
+        try await session.client.createPost(ndcId: ndcId, title: title, content: content, images: images)
+        await load()
+    }
+
     /// Keeps the feed in step with changes made on the post's own screen.
     public func update(_ post: Post) {
         if let index = posts.firstIndex(where: { $0.id == post.id }) { posts[index] = post }

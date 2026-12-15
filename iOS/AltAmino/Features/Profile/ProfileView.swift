@@ -144,6 +144,7 @@ private struct ProfileContent: View {
                     Button { UIPasteboard.general.string = aminoId } label: { Label("Copy Amino ID", systemImage: "doc.on.doc") }
                 }
                 if model.isMe {
+                    NavigationLink(value: SettingsRoute()) { Label("Settings", systemImage: "gearshape") }
                     Button(role: .destructive) { confirmSignOut = true } label: { Label("Sign Out", systemImage: "rectangle.portrait.and.arrow.right") }
                 }
             } label: {
