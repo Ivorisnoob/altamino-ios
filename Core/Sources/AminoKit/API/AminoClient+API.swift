@@ -1,0 +1,90 @@
+import Foundation
+
+// The calls the apps use today. Each one is a thin wrapper around an Endpoint, so adding more is cheap.
+
+extension AminoClient {
+    // MARK: Users
+
+    /// A user's profile, globally (ndcId 0) or in one community.
+    public func profile(uid: String, ndcId: Int = 0) async throws -> UserProfile {
+        try await perform(.field(APIPath.scope(ndcId) + "/user-profile/\(uid)", key: "userProfile"))
+    }
+
+    // MARK: Communities
+
+    /// Communities the signed-in user has joined.
+    public func joinedCommunities(start: Int = 0, size: Int = 100) async throws -> [Community] {
+        try await perform(.list("/g/s/community/joined", query: [("v", "1"), ("start", "\(start)"), ("size", "\(size)")], key: "communityList"))
+    }
+
+    public func community(_ ndcId: Int) async throws -> Community {
+        try await perform(.field("/x\(ndcId)/s/community/info", query: [("withInfluencerList", "1"), ("withTopicList", "true")], key: "community"))
+    }
+
+    /// Communities to discover. Works signed out too.
+    public func suggestedCommunities(start: Int = 0, size: Int = 50) async throws -> [Community] {
+        try await perform(.list("/g/s/community/suggested", query: [("start", "\(start)"), ("size", "\(size)")], requiresSession: false, key: "communityList"))
+    }
+
+    // MARK: Chats
+
+    /// Chats the user is in, most recently active first. ndcId 0 gives global chats.
+    public func joinedChats(ndcId: Int, start: Int = 0, size: Int = 50) async throws -> [ChatThread] {
+        try await perform(.list(APIPath.scope(ndcId) + "/chat/thread", query: [("type", "joined-me"), ("start", "\(start)"), ("size", "\(size)")], key: "threadList"))
+    }
+
+    /// Recommended public chats in a community.
+    public func publicChats(ndcId: Int, start: Int = 0, size: Int = 25) async throws -> [ChatThread] {
+        try await perform(.list("/x\(ndcId)/s/chat/thread", query: [("type", "public-all"), ("filterType", "recommended"), ("start", "\(start)"), ("size", "\(size)")], key: "threadList"))
+    }
+
+    public func chat(ndcId: Int, threadId: String) async throws -> ChatThread {
+        try await perform(.field(APIPath.scope(ndcId) + "/chat/thread/\(threadId)", key: "thread"))
+    }
+
+    public func chatMembers(ndcId: Int, threadId: String, start: Int = 0, size: Int = 100) async throws -> [UserProfile] {
+        try await perform(.list(APIPath.scope(ndcId) + "/chat/thread/\(threadId)/member", query: [("start", "\(start)"), ("size", "\(size)"), ("type", "default"), ("cv", "1.2")], key: "memberList"))
+    }
+
+    /// One page of history, newest first. Pass the previous page's token to go further back.
+    public func messages(ndcId: Int, threadId: String, before pageToken: String? = nil, size: Int = 50) async throws -> MessagePage {
+        var query = [("v", "2"), ("pagingType", "t"), ("size", "\(size)")]
+        if let pageToken { query.append(("pageToken", pageToken)) }
+        return try await perform(.whole(APIPath.scope(ndcId) + "/chat/thread/\(threadId)/message", query: query))
+    }
+
+    /// The longest text message the server accepts (Config.MAX_TEXT_SIZE).
+    public static let maxMessageLength = 2000
+
+    /// Sends a text message and returns the server's copy. `clientRefId` comes back on the message
+    /// (and on the websocket copy), which is how a pending message is matched to the real one.
+    public func sendText(
+        _ text: String, ndcId: Int, threadId: String, clientRefId: Int, replyTo replyMessageId: String? = nil
+    ) async throws -> ChatMessage {
+        guard text.count <= Self.maxMessageLength else {
+            throw AminoError(.api(code: APICode.messageTooLong), message: "Messages can be at most \(Self.maxMessageLength) characters.")
+        }
+        var body: [String: JSONValue] = [
+            "type": 0,
+            "content": .string(text),
+            "clientRefId": .int(clientRefId),
+            "attachedObject": nil,
+        ]
+        if let replyMessageId { body["replyMessageId"] = .string(replyMessageId) }
+        return try await perform(.field(APIPath.scope(ndcId) + "/chat/thread/\(threadId)/message", method: .post, body: body, key: "message"))
+    }
+
+    /// Marks a chat read up to `message`.
+    public func markRead(ndcId: Int, threadId: String, upTo message: ChatMessage) async throws {
+        let body: [String: JSONValue] = [
+            "messageId": .string(message.messageId),
+            "createdTime": .string(AminoDate.format(message.createdTime)),
+        ]
+        try await perform(.action(.post, APIPath.scope(ndcId) + "/chat/thread/\(threadId)/mark-as-read", body: body))
+    }
+
+    /// A fresh clientRefId for a message about to be sent.
+    public nonisolated static func makeClientRefId() -> Int {
+        Int.random(in: 100_000_000...999_999_999)
+    }
+}

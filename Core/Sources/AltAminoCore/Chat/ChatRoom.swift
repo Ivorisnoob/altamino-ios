@@ -1,0 +1,280 @@
+import AminoKit
+import Foundation
+import Observation
+
+/// One open chat: its history, live messages, sending, read receipts and typing.
+///
+/// Messages are kept oldest first. Messages being sent sit at the bottom until the server's copy
+/// arrives (from the send call or the websocket, whichever is first) and replaces them in place.
+@MainActor
+@Observable
+public final class ChatRoom {
+    public struct Entry: Identifiable, Hashable, Sendable {
+        public var message: ChatMessage
+        public var delivery: Delivery
+        /// Stable across the pending → sent swap, so lists don't re-create the row.
+        public let id: String
+    }
+
+    public enum Delivery: Hashable, Sendable {
+        case sent
+        case sending
+        case failed(String)
+    }
+
+    public let ndcId: Int
+    public let threadId: String
+    public private(set) var thread: ChatThread?
+    public private(set) var entries: [Entry] = []
+    public private(set) var state: LoadState = .idle
+    public private(set) var hasOlder = true
+    public private(set) var isLoadingOlder = false
+    /// Other people typing right now.
+    public private(set) var typingUsers: [UserProfile] = []
+
+    /// Set while the chat is on screen: marks messages read and shows who's typing.
+    public var isVisible = false {
+        didSet {
+            guard isVisible != oldValue else { return }
+            if isVisible { scheduleMarkRead() }
+            Task { await session.realtime.watchTyping(isVisible, ndcId: ndcId, threadId: threadId) }
+        }
+    }
+
+    @ObservationIgnored private let session: AminoSession
+    @ObservationIgnored private var subscription: EventSubscription?
+    @ObservationIgnored private var olderPageToken: String?
+    /// The user as they appear in this community (nickname and avatar differ per community).
+    @ObservationIgnored private var myProfile: UserProfile?
+    @ObservationIgnored private var knownIds: Set<String> = []
+    @ObservationIgnored private var lastMarkedRead: String?
+    @ObservationIgnored private var markReadTask: Task<Void, Never>?
+    @ObservationIgnored private var typingStopTask: Task<Void, Never>?
+    @ObservationIgnored private var isTyping = false
+    @ObservationIgnored private var typingExpiry: [String: Task<Void, Never>] = [:]
+
+    init(session: AminoSession, ndcId: Int, threadId: String, thread: ChatThread?) {
+        self.session = session
+        self.ndcId = ndcId
+        self.threadId = threadId
+        self.thread = thread
+        subscription = session.subscribe { [weak self] event in self?.handle(event) }
+    }
+
+    // MARK: - Loading
+
+    /// Loads the chat and its newest messages. Safe to call again to refresh.
+    public func load() async {
+        guard !state.isLoading else { return }
+        state = .loading
+        async let details = try? session.client.chat(ndcId: ndcId, threadId: threadId)
+        async let mine: UserProfile? = myProfile == nil ? loadMyProfile() : myProfile
+        do {
+            let page = try await session.client.messages(ndcId: ndcId, threadId: threadId)
+            if entries.isEmpty {
+                olderPageToken = page.nextPageToken
+                hasOlder = page.nextPageToken != nil
+            }
+            for message in page.messages.reversed() { insert(message) }
+            state = .loaded
+            scheduleMarkRead()
+        } catch is CancellationError {
+            state = entries.isEmpty ? .idle : .loaded
+        } catch {
+            state = .failed(.wrap(error))
+        }
+        if let details = await details { thread = details }
+        if let mine = await mine { myProfile = mine }
+    }
+
+    private func loadMyProfile() async -> UserProfile? {
+        guard let uid = session.uid else { return nil }
+        if ndcId == 0 { return session.me }
+        return try? await session.client.profile(uid: uid, ndcId: ndcId)
+    }
+
+    /// Loads the page before the oldest message shown.
+    public func loadOlder() async {
+        guard hasOlder, !isLoadingOlder, let token = olderPageToken else { return }
+        isLoadingOlder = true
+        defer { isLoadingOlder = false }
+        do {
+            let page = try await session.client.messages(ndcId: ndcId, threadId: threadId, before: token)
+            olderPageToken = page.nextPageToken
+            hasOlder = page.nextPageToken != nil
+            let fresh = page.messages.reversed().filter { !knownIds.contains($0.messageId) }
+            knownIds.formUnion(fresh.map(\.messageId))
+            entries.insert(contentsOf: fresh.map { Entry(message: $0, delivery: .sent, id: $0.messageId) }, at: 0)
+        } catch {
+            // Leave hasOlder as is; scrolling up again retries.
+        }
+    }
+
+    // MARK: - Sending
+
+    /// Sends a text message. Shows it at once and swaps in the server's copy when it lands.
+    public func send(_ text: String, replyTo: ChatMessage? = nil) async {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        stopTyping()
+        let ref = AminoClient.makeClientRefId()
+        let me = myProfile
+            ?? entries.last(where: { $0.message.uid == session.uid && $0.message.author != nil })?.message.author
+            ?? session.me
+            ?? session.uid.map { UserProfile(uid: $0, nickname: "") }
+        let pending = ChatMessage(
+            messageId: "local-\(ref)", threadId: threadId, ndcId: ndcId, author: me, content: text,
+            createdTime: Date(), clientRefId: ref
+        )
+        entries.append(Entry(message: pending, delivery: .sending, id: pending.messageId))
+        await deliver(pending, replyTo: replyTo?.messageId)
+    }
+
+    /// Tries a failed message again.
+    public func retry(_ entry: Entry) async {
+        guard case .failed = entry.delivery, let index = entries.firstIndex(where: { $0.id == entry.id }) else { return }
+        entries[index].delivery = .sending
+        // Move it back to the bottom, where pending messages live.
+        let moved = entries.remove(at: index)
+        entries.append(moved)
+        await deliver(moved.message, replyTo: nil)
+    }
+
+    /// Removes a failed message.
+    public func discard(_ entry: Entry) {
+        guard entry.delivery != .sent else { return }
+        entries.removeAll { $0.id == entry.id }
+    }
+
+    private func deliver(_ pending: ChatMessage, replyTo: String?) async {
+        guard let text = pending.content, let ref = pending.clientRefId else { return }
+        do {
+            let sent = try await session.client.sendText(text, ndcId: ndcId, threadId: threadId, clientRefId: ref, replyTo: replyTo)
+            insert(sent)
+            session.publish(.sent(sent))
+        } catch {
+            if let index = entries.firstIndex(where: { $0.message.clientRefId == ref && $0.delivery != .sent }) {
+                entries[index].delivery = .failed(AminoError.wrap(error).message)
+            }
+        }
+    }
+
+    // MARK: - Typing
+
+    /// Call as the user types. Sends "typing" once and "stopped" after a few quiet seconds.
+    public func userIsTyping() {
+        if !isTyping {
+            isTyping = true
+            Task { await session.realtime.setTyping(true, ndcId: ndcId, threadId: threadId) }
+        }
+        typingStopTask?.cancel()
+        typingStopTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            self?.stopTyping()
+        }
+    }
+
+    private func stopTyping() {
+        typingStopTask?.cancel()
+        guard isTyping else { return }
+        isTyping = false
+        Task { await session.realtime.setTyping(false, ndcId: ndcId, threadId: threadId) }
+    }
+
+    // MARK: - Live updates
+
+    private func handle(_ event: CoreEvent) {
+        switch event {
+        case .realtime(.message(let message)):
+            guard message.threadId == threadId else { return }
+            insert(message)
+            if let uid = message.uid { setTyping(uid: uid, profile: nil, typing: false) }
+            scheduleMarkRead()
+        case .realtime(.typing(_, let thread, let users, let started)):
+            guard thread == threadId else { return }
+            for user in users where user.uid != session.uid {
+                setTyping(uid: user.uid, profile: user, typing: started)
+            }
+        case .realtime(.state(.online)):
+            // Subscriptions don't survive a new socket.
+            if isVisible { Task { await session.realtime.watchTyping(true, ndcId: ndcId, threadId: threadId) } }
+        case .reconnected:
+            // Fill in whatever arrived while the socket was down.
+            Task { await load() }
+        default:
+            break
+        }
+    }
+
+    /// Adds a message from the server, replacing its pending copy or an older version of itself.
+    private func insert(_ message: ChatMessage) {
+        if let ref = message.clientRefId,
+           let index = entries.lastIndex(where: { $0.delivery != .sent && $0.message.clientRefId == ref }) {
+            let id = entries[index].id
+            entries.remove(at: index)
+            guard !knownIds.contains(message.messageId) else { return }
+            knownIds.insert(message.messageId)
+            entries.insert(Entry(message: message, delivery: .sent, id: id), at: insertionIndex(for: message))
+            return
+        }
+        if knownIds.contains(message.messageId) {
+            if let index = entries.lastIndex(where: { $0.message.messageId == message.messageId }) {
+                entries[index].message = message
+            }
+            return
+        }
+        knownIds.insert(message.messageId)
+        entries.insert(Entry(message: message, delivery: .sent, id: message.messageId), at: insertionIndex(for: message))
+    }
+
+    /// Sent messages in time order, before any still-pending ones.
+    private func insertionIndex(for message: ChatMessage) -> Int {
+        var index = entries.endIndex
+        while index > entries.startIndex {
+            let previous = entries[index - 1]
+            if previous.delivery == .sent && previous.message.createdTime <= message.createdTime { break }
+            index -= 1
+        }
+        return index
+    }
+
+    private func setTyping(uid: String, profile: UserProfile?, typing: Bool) {
+        typingExpiry[uid]?.cancel()
+        typingExpiry[uid] = nil
+        guard typing, let profile else {
+            typingUsers.removeAll { $0.uid == uid }
+            return
+        }
+        if !typingUsers.contains(where: { $0.uid == uid }) { typingUsers.append(profile) }
+        // The server forgets typing after 30 s; don't show it forever if the "stopped" frame is lost.
+        typingExpiry[uid] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(30))
+            guard !Task.isCancelled else { return }
+            self?.setTyping(uid: uid, profile: nil, typing: false)
+        }
+    }
+
+    // MARK: - Read receipts
+
+    private func scheduleMarkRead() {
+        guard isVisible else { return }
+        markReadTask?.cancel()
+        markReadTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(800))
+            guard !Task.isCancelled else { return }
+            await self?.markRead()
+        }
+    }
+
+    private func markRead() async {
+        guard let newest = entries.last(where: { $0.delivery == .sent })?.message, newest.messageId != lastMarkedRead else { return }
+        do {
+            try await session.client.markRead(ndcId: ndcId, threadId: threadId, upTo: newest)
+            lastMarkedRead = newest.messageId
+            session.publish(.read(ndcId: ndcId, threadId: threadId, at: newest.createdTime))
+        } catch {
+            // Not worth bothering the user; the next message tries again.
+        }
+    }
+}

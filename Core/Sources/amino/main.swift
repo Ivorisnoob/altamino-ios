@@ -1,0 +1,175 @@
+import AltAminoCore
+import Foundation
+
+// A small terminal client over the shared core, for checking it against the live server from a Mac.
+// The session lives in ~/Library/Application Support/AltAmino/cli-session.json (readable only by you).
+
+let usage = """
+usage: amino <command>
+  login <email>                 sign in (asks for the password, or reads one line from a pipe)
+  logout
+  me                            your global profile
+  suggested                     suggested communities (works signed out)
+  communities                   communities you joined
+  chats <ndcId>                 your chats (0 = global)
+  messages <ndcId> <threadId>   the newest messages
+  send <ndcId> <threadId> <text...>
+  listen [seconds]              print realtime events
+  room <ndcId> <threadId>       open a chat: live messages, and each line you type is sent
+"""
+
+let storeURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    .appendingPathComponent("AltAmino/cli-session.json")
+let session = AminoSession(store: FileSessionStore(url: storeURL))
+let client = session.client
+var args = Array(CommandLine.arguments.dropFirst())
+let command = args.isEmpty ? "help" : args.removeFirst()
+
+func fail(_ message: String) -> Never {
+    FileHandle.standardError.write(Data((message + "\n").utf8))
+    exit(1)
+}
+
+@MainActor func arg(_ index: Int, _ name: String) -> String {
+    guard index < args.count else { fail("missing <\(name)>\n\n" + usage) }
+    return args[index]
+}
+
+@MainActor func intArg(_ index: Int, _ name: String) -> Int {
+    guard let value = Int(arg(index, name)) else { fail("<\(name)> must be a number") }
+    return value
+}
+
+let timeFormat = Date.FormatStyle(date: .abbreviated, time: .shortened)
+
+func line(_ message: ChatMessage) -> String {
+    let who = message.author?.nickname ?? message.uid ?? "?"
+    let body: String
+    switch (message.type, message.mediaType) {
+    case (0, 0): body = message.content ?? ""
+    case (_, 100): body = "[image]"
+    case (_, 113), (3, _): body = "[sticker]"
+    case (_, 110): body = "[voice note]"
+    default: body = "[type \(message.type)] \(message.content ?? "")"
+    }
+    return "\(message.createdTime.formatted(timeFormat))  \(who): \(body)"
+}
+
+@MainActor func run() async throws {
+    switch command {
+    case "login":
+        let email = arg(0, "email")
+        // Interactive: ask without echo. Piped (echo pw | amino login email): read one line from stdin.
+        let password: String
+        if isatty(0) != 0 {
+            guard let raw = getpass("Password for \(email): ") else { fail("no password") }
+            password = String(cString: raw)
+        } else {
+            guard let piped = readLine(), !piped.isEmpty else { fail("no password on stdin") }
+            password = piped
+        }
+        try await session.signIn(email: email, password: password)
+        print("Signed in as \(session.me?.nickname ?? "?") (\(session.uid ?? "?"))")
+
+    case "logout":
+        await session.signOut()
+        print("Signed out")
+
+    case "me":
+        guard let uid = session.uid else { fail("not signed in; run: amino login <email>") }
+        let me = try await client.profile(uid: uid)
+        print("\(me.nickname)  uid \(me.uid)  aminoId \(me.aminoId ?? "-")  level \(me.level)  followers \(me.followersCount)")
+
+    case "suggested":
+        for c in try await client.suggestedCommunities(size: 15) {
+            print(String(format: "%7d  %@  (%d members)", c.ndcId, c.name, c.membersCount))
+        }
+
+    case "communities":
+        for c in try await client.joinedCommunities() {
+            print(String(format: "%7d  %@  theme %@", c.ndcId, c.name, c.themeColor ?? "-"))
+        }
+
+    case "chats":
+        let ndc = intArg(0, "ndcId")
+        for t in try await client.joinedChats(ndcId: ndc) {
+            let last = t.lastMessage?.content.map { String($0.prefix(40)) } ?? "-"
+            print("\(t.hasUnread ? "●" : " ") \(t.threadId)  \(t.displayTitle(me: session.uid))  — \(last)")
+        }
+
+    case "messages":
+        let page = try await client.messages(ndcId: intArg(0, "ndcId"), threadId: arg(1, "threadId"), size: 25)
+        for m in page.messages.reversed() { print(line(m)) }
+        print("(older page token: \(page.nextPageToken == nil ? "none" : "yes"))")
+
+    case "send":
+        let text = args.dropFirst(2).joined(separator: " ")
+        guard !text.isEmpty else { fail("missing <text>") }
+        let ref = AminoClient.makeClientRefId()
+        let sent = try await client.sendText(text, ndcId: intArg(0, "ndcId"), threadId: arg(1, "threadId"), clientRefId: ref)
+        print("sent \(sent.messageId)  clientRefId echoed: \(sent.clientRefId == ref)")
+
+    case "listen":
+        let seconds = args.first.flatMap(Int.init) ?? 60
+        await session.start()
+        let watcher = session.subscribe { core in
+                guard case .realtime(let event) = core else { return }
+                switch event {
+                case .state(let s): print("[state] \(s)")
+                case .message(let m): print("[message x\(m.ndcId) \(m.threadId.prefix(8))] \(line(m))")
+                case .chatNotification(let ndc, let tid, let kind): print("[notification x\(ndc)] thread \(tid ?? "-") kind \(kind)")
+                case .typing(_, let tid, let users, let started): print("[typing \(tid.prefix(8))] \(users.map(\.nickname)) \(started ? "started" : "stopped")")
+                case .other(let t, _): print("[t \(t)]")
+                }
+        }
+        try await Task.sleep(for: .seconds(seconds))
+        watcher.cancel()
+        try await Task.sleep(for: .seconds(seconds))
+
+    case "room":
+        await session.start()
+        let room = session.chatRoom(ndcId: intArg(0, "ndcId"), threadId: arg(1, "threadId"))
+        room.isVisible = true
+        await room.load()
+        if let error = room.state.error { fail("couldn't open the chat: \(error.message)") }
+        print("— \(room.thread?.displayTitle(me: session.uid) ?? room.threadId), \(room.entries.count) messages —")
+        for e in room.entries.suffix(15) { print(line(e.message)) }
+        var shown = Set(room.entries.map(\.id))
+        var delivery: [String: ChatRoom.Delivery] = [:]
+        // Print changes as the room updates.
+        Task { @MainActor in
+            while true {
+                for e in room.entries {
+                    if !shown.contains(e.id) {
+                        shown.insert(e.id)
+                        print(line(e.message) + (e.delivery == .sent ? "" : "  (sending…)"))
+                    } else if delivery[e.id] != e.delivery, delivery[e.id] != nil || e.delivery != .sent {
+                        switch e.delivery {
+                        case .sent: print("  ✓ delivered: \(e.message.messageId)")
+                        case .failed(let why): print("  ✗ failed: \(why)")
+                        case .sending: break
+                        }
+                    }
+                    delivery[e.id] = e.delivery
+                }
+                if !room.typingUsers.isEmpty { print("  … \(room.typingUsers.map(\.nickname).joined(separator: ", ")) typing") }
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+        }
+        print("Type a message and press return to send. Ctrl-D quits.")
+        while true {
+            let line: String? = await Task.detached { readLine() }.value
+            guard let line else { break }
+            await room.send(line)
+        }
+
+    default:
+        print(usage)
+    }
+}
+
+do {
+    try await run()
+} catch let error as AminoError {
+    fail("error: \(error.message) \(error.code.map { "(code \($0))" } ?? "")")
+}
