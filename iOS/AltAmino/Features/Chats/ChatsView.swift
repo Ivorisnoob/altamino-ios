@@ -109,7 +109,74 @@ struct ChatsView: View {
                 await inbox.load()
             }
         case .community(let ndcId):
-            CommunityThreadList(list: inbox.list(for: ndcId))
+            VStack(spacing: 0) {
+                if let community = inbox.community(ndcId) {
+                    CommunityListHeader(community: community) { selection = .recent }
+                }
+                CommunityThreadList(list: inbox.list(for: ndcId))
+            }
+        }
+    }
+}
+
+/// Amino's bar over a community's chats: its icon and name, tapping opens the community, and
+/// "•••" for opening, sharing or leaving it.
+private struct CommunityListHeader: View {
+    @Environment(ChatInbox.self) private var inbox
+    @Environment(\.navigator) private var navigator
+    let community: Community
+    let onLeft: () -> Void
+
+    @State private var confirmLeave = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button { navigator.push(CommunityRoute(community: community)) } label: {
+                HStack(spacing: 10) {
+                    RemoteImage(url: community.icon, maxPixel: 120)
+                        .frame(width: 30, height: 30)
+                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    Text(community.name.uppercased())
+                        .font(.system(size: 16, weight: .heavy))
+                        .foregroundStyle(.white.opacity(0.7))
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open \(community.name)")
+
+            Menu {
+                Button { navigator.push(CommunityRoute(community: community)) } label: {
+                    Label("Open Community", systemImage: "house")
+                }
+                if let link = community.link {
+                    ShareLink(item: link) { Label("Share Community", systemImage: "square.and.arrow.up") }
+                }
+                Button(role: .destructive) { confirmLeave = true } label: {
+                    Label("Leave Community", systemImage: "rectangle.portrait.and.arrow.right")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 18, weight: .heavy))
+                    .foregroundStyle(.white)
+                    .frame(width: 40, height: 40)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Community options")
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
+        .frame(height: 48)
+        .background(.white.opacity(0.07))
+        .confirmationDialog("Leave \(community.name)?", isPresented: $confirmLeave, titleVisibility: .visible) {
+            Button("Leave Community", role: .destructive) {
+                Task {
+                    if (try? await inbox.leave(community.ndcId)) != nil { onLeft() }
+                }
+            }
         }
     }
 }
