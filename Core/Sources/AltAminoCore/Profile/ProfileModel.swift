@@ -134,13 +134,12 @@ public final class ProfileModel {
 
     /// The private chat with this user, created if needed.
     public func privateChat() async -> ChatThread? {
-        // Open the chat you already have with them. Asking the server to create one that exists
-        // fails with an internal server error (and would add a "started a chat" line anyway).
-        if let existing = await existingPrivateChat() {
-            DebugLog.log("profile", "chat with \(uid.prefix(8)): existing \(existing.threadId.prefix(8))")
-            return existing
-        }
         do {
+            // Like the official client: open the chat you already have, create one only if there's none.
+            if let existing = try await session.client.existingPrivateChat(with: uid, ndcId: ndcId) {
+                DebugLog.log("profile", "chat with \(uid.prefix(8)): existing \(existing.threadId.prefix(8))")
+                return existing
+            }
             let thread = try await session.client.startPrivateChat(with: uid, ndcId: ndcId)
             DebugLog.log("profile", "chat with \(uid.prefix(8)): started \(thread.threadId.prefix(8))")
             return thread
@@ -149,18 +148,5 @@ public final class ProfileModel {
             actionError = .wrap(error)
             return nil
         }
-    }
-
-    /// Your 1-to-1 chat with this user in this community, if you have one.
-    private func existingPrivateChat() async -> ChatThread? {
-        let size = 100
-        for page in 0..<5 {
-            guard let chats = try? await session.client.joinedChats(ndcId: ndcId, start: page * size, size: size) else { return nil }
-            if let match = chats.first(where: { $0.kind == .privateChat && $0.membersSummary.contains { $0.uid == uid } }) {
-                return match
-            }
-            if chats.count < size { return nil }
-        }
-        return nil
     }
 }

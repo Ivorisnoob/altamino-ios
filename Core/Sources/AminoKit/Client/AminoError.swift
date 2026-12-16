@@ -50,6 +50,8 @@ public enum APICode {
     public static let userBanned = 229
     public static let userStruck = 230
     public static let accountDeleted = 246
+    /// "Sesame is bugging": also what exist-single answers when there is no such chat.
+    public static let noSuchChat = 1600
     public static let userNotJoined = 1612
     public static let viewModeEnabled = 1663
     public static let messageTooLong = 1664

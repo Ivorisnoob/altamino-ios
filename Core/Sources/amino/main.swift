@@ -21,6 +21,7 @@ usage: amino <command>
   communities                   communities you joined
   chats <ndcId>                 your chats (0 = global)
   messages <ndcId> <threadId>   the newest messages
+  existing <ndcId> <uid>        your 1-to-1 chat with someone, if any (read-only)
   send <ndcId> <threadId> <text...>
   listen [seconds]              print realtime events
   room <ndcId> <threadId>       open a chat: live messages, and each line you type is sent
@@ -88,6 +89,13 @@ func line(_ message: ChatMessage) -> String {
         guard let uid = session.uid else { fail("not signed in; run: amino login <email>") }
         let me = try await client.profile(uid: uid)
         print("\(me.nickname)  uid \(me.uid)  aminoId \(me.aminoId ?? "-")  level \(me.level)  followers \(me.followersCount)")
+
+    case "existing":
+        if let thread = try await client.existingPrivateChat(with: arg(1, "uid"), ndcId: intArg(0, "ndcId")) {
+            print("\(thread.threadId)  \(thread.displayTitle(me: session.uid))")
+        } else {
+            print("no chat yet")
+        }
 
     case "get":
         // amino get <path> [key=value ...]: raw GET, prints the JSON (read-only, for exploring the API)

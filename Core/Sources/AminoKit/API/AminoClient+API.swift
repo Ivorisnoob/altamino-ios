@@ -217,6 +217,18 @@ extension AminoClient {
     }
 
     /// Opens the private chat with a user (the server reuses an existing one).
+    /// Your existing 1-to-1 chat with someone, or nil. The official client asks this before
+    /// creating a chat, and so should we: creating one that already exists fails on the server.
+    public func existingPrivateChat(with uid: String, ndcId: Int) async throws -> ChatThread? {
+        do {
+            let found: [ChatThread] = try await perform(.list(APIPath.scope(ndcId) + "/chat/thread",
+                                                              query: [("type", "exist-single"), ("q", uid)], key: "threadList"))
+            return found.first
+        } catch let error as AminoError where error.code == APICode.noSuchChat {
+            return nil
+        }
+    }
+
     public func startPrivateChat(with uid: String, ndcId: Int) async throws -> ChatThread {
         try await perform(.field(APIPath.scope(ndcId) + "/chat/thread", method: .post,
                                  body: ["type": 0, "inviteeUids": [.string(uid)], "initialMessageContent": .null], key: "thread"))
