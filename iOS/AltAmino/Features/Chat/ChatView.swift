@@ -65,8 +65,6 @@ private struct ChatContent: View {
     @State private var highlighted: String?
     @State private var search: ChatSearch?
     @State private var viewingPack: StickerPackRoute?
-    /// Within a screen or so of the oldest loaded message.
-    @State private var nearTop = false
     /// Hidden until the first page is scrolled to the newest message, so it never flashes the top.
     @State private var positioned = false
     @Environment(\.dismiss) private var dismiss
@@ -96,7 +94,7 @@ private struct ChatContent: View {
                             .padding(.vertical, 12)
                             .onAppear {
                                 // iOS 17 has no scroll geometry: the spinner coming into view is the cue.
-                                if #unavailable(iOS 18) { loadOlder(proxy, firstRow: rows.first?.id) }
+                                if #unavailable(iOS 18) { loadOlderOnIOS17(proxy, firstRow: rows.first?.id) }
                             }
                     }
                     ForEach(rows) { row in
@@ -107,11 +105,14 @@ private struct ChatContent: View {
                         .onAppear { atBottom = true; unseen = 0 }
                         .onDisappear { atBottom = false }
                 }
+                .scrollTargetLayout() // lets the older-page loader know which message is on top
             }
             // Pins the newest message to the bottom, also while older ones are added above.
             .defaultScrollAnchor(.bottom)
-            .nearTop($nearTop)
-            .onChange(of: nearTop) { _, near in if near { loadOlder(proxy, firstRow: rows.first?.id) } }
+            .loadsOlderPages(enabled: positioned && room.hasOlder, isLoading: room.isLoadingOlder) {
+                DebugLog.log("chat", "scrolled to top: loading older")
+                return await room.loadOlder()
+            }
             .pullUpToRefresh {
                 DebugLog.log("chat", "pulled up: refreshing newest")
                 await room.load()
@@ -238,19 +239,14 @@ private struct ChatContent: View {
         }
     }
 
-    /// Loads one page of older messages when you've scrolled up to the top yourself (never on
-    /// open), and keeps the message you were looking at in place. It only fires again when you
-    /// scroll back up to the top, so a page can't set off the next one.
-    private func loadOlder(_ proxy: ScrollViewProxy, firstRow: String?) {
+    /// iOS 17: one page when the spinner at the top comes into view, then the previously oldest
+    /// message is put back at the top so the view doesn't jump to the new page.
+    private func loadOlderOnIOS17(_ proxy: ScrollViewProxy, firstRow: String?) {
         guard positioned, !atBottom, room.hasOlder, !room.isLoadingOlder else { return }
-        DebugLog.log("chat", "scrolled to top: loading older")
         Task {
-            await room.loadOlder()
-            // The bottom anchor normally keeps the view still as rows go in above; if it didn't
-            // and we're still at the top, put the previously oldest message back at the top.
-            if nearTop, let firstRow {
-                proxy.scrollTo(firstRow, anchor: .top)
-            }
+            guard let added = await room.loadOlder(), added > 0, let firstRow else { return }
+            try? await Task.sleep(for: .milliseconds(50)) // let the new rows lay out first
+            proxy.scrollTo(firstRow, anchor: .top)
         }
     }
 
@@ -877,16 +873,112 @@ private struct ChatSearchBar: View {
 }
 
 private extension View {
-    /// Tracks whether the scroll view is within about a screen of its top (iOS 18 and later).
-    @ViewBuilder func nearTop(_ near: Binding<Bool>) -> some View {
+    /// Older pages as you scroll up; see OlderPages. iOS 17 uses the spinner's onAppear instead.
+    @ViewBuilder func loadsOlderPages(enabled: Bool, isLoading: Bool, load: @escaping @MainActor () async -> Int?) -> some View {
         if #available(iOS 18, *) {
-            onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.contentOffset.y + geometry.contentInsets.top < geometry.containerSize.height
-            } action: { _, isNear in
-                near.wrappedValue = isNear
-            }
+            modifier(OlderPages(enabled: enabled, isLoading: isLoading, load: load))
         } else {
             self
+        }
+    }
+}
+
+/// Loads older messages while you're near the top, and keeps what you're reading in place.
+///
+/// Measured on UIKit (Mac Catalyst probes): a bottom-anchored ScrollView does not hold its place
+/// when rows are inserted above, not even with defaultScrollAnchor(.bottom, for: .sizeChanges).
+/// It stays at the same offset and shows the new page, which is what kept loading forever, or
+/// left the spinner stuck. Shifting by the growth in content height isn't reliable either,
+/// because a lazy stack's height keeps changing as rows get measured. So it remembers the
+/// message at the top of the screen when a load starts and, once the new rows are laid out,
+/// puts that message back at the top. Doing it in the same update as the insert doesn't work,
+/// because the rows aren't laid out yet. The list needs .scrollTargetLayout() for the top row
+/// to be known.
+///
+/// A page loads only when you're scrolling yourself (never on open), you're within about a screen
+/// of the top, there is more history and nothing is loading. Each page needs a movement of yours,
+/// so a page can never set off the next one, even if putting you back in place fails.
+@available(iOS 18, *)
+private struct OlderPages: ViewModifier {
+    let enabled: Bool
+    let isLoading: Bool
+    let load: @MainActor () async -> Int?
+
+    private struct Metrics: Equatable {
+        /// Distance from the top of the content to the top of the visible area.
+        var fromTop: CGFloat
+        var contentHeight: CGFloat
+        var viewport: CGFloat
+    }
+
+    @State private var metrics = Metrics(fromTop: .infinity, contentHeight: 0, viewport: 0)
+    /// You've moved the list since the last page (a drag, or the glide after one).
+    @State private var userScrolled = false
+    @State private var working = false
+    /// The message at the top of the screen right now.
+    @State private var topRow: String?
+    /// The message to put back at the top once a loaded page is laid out.
+    @State private var restoreTo: String?
+
+    private var nearTop: Bool { metrics.fromTop < metrics.viewport * 0.75 }
+    private var shouldLoad: Bool { enabled && userScrolled && nearTop && !isLoading && !working }
+
+    func body(content: Content) -> some View {
+        // ScrollPosition.scrollTo(id:anchor: .top) lands a screen off in a bottom-anchored list
+        // (probed); the reader's scrollTo lands where asked.
+        ScrollViewReader { proxy in
+            tracked(content, proxy: proxy)
+        }
+    }
+
+    private func tracked(_ content: Content, proxy: ScrollViewProxy) -> some View {
+        content
+            .onScrollPhaseChange { _, phase in
+                if phase == .interacting || phase == .decelerating { userScrolled = true }
+            }
+            .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) { visible in
+                topRow = visible.first
+            }
+            .onScrollGeometryChange(for: Metrics.self) { geometry in
+                Metrics(fromTop: geometry.contentOffset.y + geometry.contentInsets.top,
+                        contentHeight: geometry.contentSize.height,
+                        viewport: geometry.containerSize.height)
+            } action: { _, new in
+                metrics = new
+                // The first layout after the page went in: the rows exist now.
+                if let id = restoreTo, new.contentHeight > 0 { restore(id, proxy: proxy) }
+            }
+            .onChange(of: shouldLoad) { _, should in
+                if should { start(proxy: proxy) }
+            }
+    }
+
+    private func start(proxy: ScrollViewProxy) {
+        working = true
+        userScrolled = false
+        let topRow = topRow
+        Task {
+            let added = await load()
+            if let added, added > 0, let topRow {
+                restoreTo = topRow
+                // In case no layout change reports back (it normally does within a frame).
+                try? await Task.sleep(for: .milliseconds(80))
+                if let id = restoreTo { restore(id, proxy: proxy) }
+            } else {
+                working = false
+            }
+        }
+    }
+
+    /// Jumps among rows that aren't measured yet land short, so it lands again once they are
+    /// (unless you've started scrolling in the meantime).
+    private func restore(_ id: String, proxy: ScrollViewProxy) {
+        restoreTo = nil
+        proxy.scrollTo(id, anchor: .top)
+        Task {
+            try? await Task.sleep(for: .milliseconds(120))
+            if !userScrolled { proxy.scrollTo(id, anchor: .top) }
+            working = false
         }
     }
 }

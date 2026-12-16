@@ -114,8 +114,11 @@ public final class ChatRoom {
     }
 
     /// Loads the page before the oldest message shown.
-    public func loadOlder() async {
-        guard hasOlder, !isLoadingOlder, let token = olderPageToken else { return }
+    /// Loads the page before the oldest message shown. Returns how many messages it added, or
+    /// nil when it couldn't load.
+    @discardableResult
+    public func loadOlder() async -> Int? {
+        guard hasOlder, !isLoadingOlder, let token = olderPageToken else { return 0 }
         isLoadingOlder = true
         defer { isLoadingOlder = false }
         do {
@@ -126,9 +129,11 @@ public final class ChatRoom {
             knownIds.formUnion(fresh.map(\.messageId))
             entries.insert(contentsOf: fresh.map { Entry(message: $0, delivery: .sent, id: $0.messageId) }, at: 0)
             DebugLog.log("chat", "older \(threadId.prefix(8)): +\(fresh.count), hasOlder \(hasOlder)")
+            return fresh.count
         } catch {
             DebugLog.log("chat", "older failed \(threadId.prefix(8)): \(error)")
             // Leave hasOlder as is; scrolling up again retries.
+            return nil
         }
     }
 
