@@ -40,7 +40,7 @@ actor AnimatedImageCache {
     func image(for url: URL) async -> UIImage? {
         if let hit = cache[url] { return hit }
         guard let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
-        let image = Self.decode(data)
+        let image = Self.decode(data, maxPixel: 360)
         if let image {
             cache[url] = image
             order.append(url)
@@ -49,13 +49,14 @@ actor AnimatedImageCache {
         return image
     }
 
-    private static func decode(_ data: Data) -> UIImage? {
+    /// Decodes a still or animated image (GIF, WebP, APNG); animated ones keep their frame timing.
+    static func decode(_ data: Data, maxPixel: CGFloat) -> UIImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return UIImage(data: data) }
         let count = CGImageSourceGetCount(source)
         let thumb: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 360,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixel,
         ]
         guard count > 1 else {
             return CGImageSourceCreateThumbnailAtIndex(source, 0, thumb as CFDictionary).map { UIImage(cgImage: $0) }
@@ -66,10 +67,40 @@ actor AnimatedImageCache {
             guard let cg = CGImageSourceCreateThumbnailAtIndex(source, i, thumb as CFDictionary) else { continue }
             frames.append(UIImage(cgImage: cg))
             let props = CGImageSourceCopyPropertiesAtIndex(source, i, nil) as? [CFString: Any]
-            let gif = props?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
-            let delay = (gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double) ?? (gif?[kCGImagePropertyGIFDelayTime] as? Double) ?? 0.1
+            let delay = Self.delay(props)
             duration += delay < 0.02 ? 0.1 : delay
         }
         return UIImage.animatedImage(with: frames, duration: duration)
+    }
+
+    private static func delay(_ props: [CFString: Any]?) -> Double {
+        let keys: [(CFString, CFString, CFString)] = [
+            (kCGImagePropertyGIFDictionary, kCGImagePropertyGIFUnclampedDelayTime, kCGImagePropertyGIFDelayTime),
+            (kCGImagePropertyWebPDictionary, kCGImagePropertyWebPUnclampedDelayTime, kCGImagePropertyWebPDelayTime),
+            (kCGImagePropertyPNGDictionary, kCGImagePropertyAPNGUnclampedDelayTime, kCGImagePropertyAPNGDelayTime),
+        ]
+        for (dict, unclamped, clamped) in keys {
+            if let d = props?[dict] as? [CFString: Any], let value = (d[unclamped] as? Double) ?? (d[clamped] as? Double) {
+                return value
+            }
+        }
+        return 0.1
+    }
+}
+
+/// Shows an already decoded image, animating it when it has frames.
+struct UIImageDisplay: UIViewRepresentable {
+    let image: UIImage
+
+    func makeUIView(context: Context) -> UIImageView {
+        let view = UIImageView()
+        view.contentMode = .scaleAspectFit
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        return view
+    }
+
+    func updateUIView(_ view: UIImageView, context: Context) {
+        if view.image !== image { view.image = image }
     }
 }

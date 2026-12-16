@@ -32,6 +32,8 @@ public struct UserProfile: Sendable, Hashable, Identifiable, Decodable {
     public var nameStyle: NameStyle?
     /// AltAmino profile effect (floating particles or an animation) shown on the profile.
     public var profileEffect: ProfileEffect?
+    /// The store frame drawn around the avatar.
+    public var avatarFrame: AvatarFrame?
 
     public var id: String { uid }
     public var isOnline: Bool { onlineStatus == 1 }
@@ -78,6 +80,25 @@ public struct UserProfile: Sendable, Hashable, Identifiable, Decodable {
             }
             effectId = id
             animationURL = c.string("kind") == "animation" ? c.url("url") : nil
+        }
+    }
+
+    /// An avatar frame. Its zip holds config.json and the frame image (PNG, GIF or WebP, animated or not).
+    public struct AvatarFrame: Sendable, Hashable, Decodable {
+        public var frameId: String
+        public var version: Int
+        public var resourceURL: URL
+        public var name: String?
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: AnyKey.self)
+            guard let id = c.nonEmptyString("frameId"), let url = c.url("resourceUrl") else {
+                throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "frame without id or zip"))
+            }
+            frameId = id
+            version = c.int("version") ?? 1
+            resourceURL = url
+            name = c.nonEmptyString("name")
         }
     }
 
@@ -145,9 +166,10 @@ public struct UserProfile: Sendable, Hashable, Identifiable, Decodable {
         background = extensions?.object("style")?.media("backgroundMediaList").first { $0.url != nil }?.url
         nameStyle = extensions?.value("altaminoNameStyle", NameStyle.self)
         profileEffect = extensions?.value("altaminoProfileEffect", ProfileEffect.self)
+        avatarFrame = c.value("avatarFrame", AvatarFrame.self)
     }
 
     // Identity is the user in a community; a fresher copy of the same profile replaces the old one.
-    public static func == (a: Self, b: Self) -> Bool { a.uid == b.uid && a.ndcId == b.ndcId && a.nickname == b.nickname && a.icon == b.icon && a.nameStyle == b.nameStyle }
+    public static func == (a: Self, b: Self) -> Bool { a.uid == b.uid && a.ndcId == b.ndcId && a.nickname == b.nickname && a.icon == b.icon && a.nameStyle == b.nameStyle && a.avatarFrame == b.avatarFrame }
     public func hash(into h: inout Hasher) { h.combine(uid); h.combine(ndcId) }
 }

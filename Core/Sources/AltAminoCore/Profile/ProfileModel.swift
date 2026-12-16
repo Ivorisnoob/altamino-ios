@@ -135,13 +135,9 @@ public final class ProfileModel {
     /// The private chat with this user, created if needed.
     public func privateChat() async -> ChatThread? {
         do {
-            // Like the official client: open the chat you already have, create one only if there's none.
-            if let existing = try await session.client.existingPrivateChat(with: uid, ndcId: ndcId) {
-                DebugLog.log("profile", "chat with \(uid.prefix(8)): existing \(existing.threadId.prefix(8))")
-                return existing
-            }
+            // Opens the chat you already have, or creates one when there's none.
             let thread = try await session.client.startPrivateChat(with: uid, ndcId: ndcId)
-            DebugLog.log("profile", "chat with \(uid.prefix(8)): started \(thread.threadId.prefix(8))")
+            DebugLog.log("profile", "chat with \(uid.prefix(8)): \(thread.threadId.prefix(8))")
             return thread
         } catch {
             DebugLog.log("profile", "chat with \(uid.prefix(8)) failed: \(error)")

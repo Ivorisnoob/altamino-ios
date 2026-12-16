@@ -79,7 +79,7 @@ struct MessageRow: View {
     @ViewBuilder private var avatarColumn: some View {
         if model.showsAvatar {
             if let author = model.message.author {
-                NavigationLink(value: ProfileRoute(author)) { Avatar(url: author.icon, size: avatarSize) }
+                NavigationLink(value: ProfileRoute(author)) { Avatar(user: author, size: avatarSize) }
                     .buttonStyle(.plain)
             } else {
                 Avatar(url: nil, size: avatarSize)

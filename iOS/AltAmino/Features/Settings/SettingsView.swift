@@ -14,7 +14,7 @@ struct SettingsView: View {
             Section {
                 if let me = session.me {
                     HStack(spacing: 12) {
-                        Avatar(url: me.icon, size: 48)
+                        Avatar(user: me, size: 48)
                         VStack(alignment: .leading, spacing: 2) {
                             NameText(user: me, font: .system(size: 17, weight: .bold))
                             if let aminoId = me.aminoId {

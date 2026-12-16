@@ -152,7 +152,7 @@ struct ChatSettingsView: View {
                     ForEach(settings.members) { member in
                         NavigationLink(value: ProfileRoute(member)) {
                             VStack(spacing: 5) {
-                                Avatar(url: member.icon, size: 52)
+                                Avatar(user: member, size: 52)
                                     .overlay(alignment: .bottomTrailing) {
                                         if member.uid == thread?.host?.uid {
                                             Image(systemName: "crown.fill")

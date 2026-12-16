@@ -75,7 +75,7 @@ struct NotificationRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Avatar(url: item.who?.icon, size: 44)
+            Avatar(user: item.who, size: 44)
                 .overlay(alignment: .bottomTrailing) {
                     Image(systemName: icon)
                         .font(.system(size: 10, weight: .bold))

@@ -29,7 +29,7 @@ struct NewChatView: View {
                     ForEach(shown) { person in
                         Button { toggle(person.uid) } label: {
                             HStack(spacing: 12) {
-                                Avatar(url: person.icon, size: 40)
+                                Avatar(user: person, size: 40)
                                 NameText(user: person, font: .system(size: 16, weight: .semibold))
                                 Spacer()
                                 Image(systemName: picked.contains(person.uid) ? "checkmark.circle.fill" : "circle")

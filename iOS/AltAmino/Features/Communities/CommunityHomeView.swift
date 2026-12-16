@@ -167,7 +167,7 @@ struct CommunityHomeView: View {
                 if joined {
                     Button { composing = true } label: {
                         HStack(spacing: 10) {
-                            Avatar(url: session.me?.icon, size: 30)
+                            Avatar(user: session.me, size: 30)
                             Text("Write a post…").foregroundStyle(Theme.secondaryText)
                             Spacer()
                             Image(systemName: "square.and.pencil").foregroundStyle(Theme.accent)

@@ -130,7 +130,7 @@ struct HomeHeader: View {
         HStack(spacing: 10) {
             if let uid = session.uid {
                 NavigationLink(value: ProfileRoute(uid: uid, ndcId: 0, preview: session.me)) {
-                    Avatar(url: session.me?.icon, size: 34)
+                    Avatar(user: session.me, size: 34)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("My profile")

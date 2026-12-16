@@ -114,13 +114,42 @@ struct RoleTag: View {
 struct Avatar: View {
     let url: URL?
     var size: CGFloat = 36
+    /// The store frame drawn around it. Measured from the official app: with a frame the photo
+    /// shrinks to 0.85 of the slot and the frame is 1.25 of it, centred, overlapping a little.
+    var frame: UserProfile.AvatarFrame? = nil
+
+    init(url: URL?, size: CGFloat = 36, frame: UserProfile.AvatarFrame? = nil) {
+        self.url = url
+        self.size = size
+        self.frame = frame
+    }
+
+    /// A user's avatar with their frame.
+    init(user: UserProfile?, size: CGFloat = 36) {
+        self.init(url: user?.icon, size: size, frame: user?.avatarFrame)
+    }
+
+    static let framedPhotoScale: CGFloat = 0.85
+    static let frameScale: CGFloat = 1.25
 
     var body: some View {
+        let loaded = AvatarFrames.shared.frame(frame)
+        let photo = loaded == nil ? size : size * Self.framedPhotoScale
         RemoteImage(url: url, maxPixel: size * 3)
-            .frame(width: size, height: size)
+            .frame(width: photo, height: photo)
             .clipShape(Circle())
-            .overlay(Circle().strokeBorder(.white.opacity(0.85), lineWidth: size > 40 ? 2 : 1))
+            .overlay(Circle().strokeBorder((loaded?.borderColor ?? .white).opacity(0.85), lineWidth: size > 40 ? 2 : 1))
             .background(Circle().fill(Theme.surfaceRaised))
+            .frame(width: size, height: size)
+            .overlay {
+                if let loaded {
+                    UIImageDisplay(image: loaded.image)
+                        .frame(width: size * Self.frameScale, height: size * Self.frameScale)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .task(id: frame?.frameId) { await AvatarFrames.shared.load(frame) }
     }
 }
 

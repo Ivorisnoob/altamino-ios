@@ -229,8 +229,12 @@ extension AminoClient {
         }
     }
 
+    /// Opens a 1-to-1 chat: your existing one with them, or a new one when there's none.
+    /// Every "message this person" path goes through here, so none of them can hit the server's
+    /// internal error for creating a chat that already exists.
     public func startPrivateChat(with uid: String, ndcId: Int) async throws -> ChatThread {
-        try await perform(.field(APIPath.scope(ndcId) + "/chat/thread", method: .post,
+        if let existing = try await existingPrivateChat(with: uid, ndcId: ndcId) { return existing }
+        return try await perform(.field(APIPath.scope(ndcId) + "/chat/thread", method: .post,
                                  body: ["type": 0, "inviteeUids": [.string(uid)], "initialMessageContent": .null], key: "thread"))
     }
 

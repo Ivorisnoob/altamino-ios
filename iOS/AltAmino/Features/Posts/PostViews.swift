@@ -14,7 +14,7 @@ struct PostRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Avatar(url: post.author?.icon, size: 30)
+                Avatar(user: post.author, size: 30)
                 NameText(user: post.author, fallback: "Member", font: .system(size: 14, weight: .bold))
                 if let level = post.author?.level, level > 0 { LevelBadge(level: level) }
                 Spacer()
@@ -102,7 +102,7 @@ private struct PostDetailContent: View {
                 if let author = post.author {
                     NavigationLink(value: ProfileRoute(author)) {
                         HStack(spacing: 10) {
-                            Avatar(url: author.icon, size: 40)
+                            Avatar(user: author, size: 40)
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 5) {
                                     NameText(user: author, font: .system(size: 15, weight: .bold))

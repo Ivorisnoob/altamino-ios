@@ -32,7 +32,7 @@ struct PeopleListView: View {
             ForEach(shown) { person in
                 NavigationLink(value: ProfileRoute(uid: person.uid, ndcId: route.ndcId, preview: person)) {
                     HStack(spacing: 12) {
-                        Avatar(url: person.icon, size: 42)
+                        Avatar(user: person, size: 42)
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 5) {
                                 NameText(user: person, font: .system(size: 16, weight: .semibold))

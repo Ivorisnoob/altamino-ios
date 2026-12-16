@@ -163,7 +163,7 @@ private struct ProfileContent: View {
 
     private var hero: some View {
         VStack(spacing: 10) {
-            Avatar(url: profile?.icon, size: 96)
+            Avatar(user: profile, size: 96)
                 .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
 
             HStack(spacing: 6) {
@@ -365,7 +365,7 @@ private struct ProfileContent: View {
 
     private var composer: some View {
         HStack(alignment: .bottom, spacing: 10) {
-            Avatar(url: session.me?.icon, size: 32)
+            Avatar(user: session.me, size: 32)
             TextField("Write on the wall…", text: $draft, axis: .vertical)
                 .lineLimit(1...4)
                 .focused($composing)
@@ -408,7 +408,7 @@ struct WallCommentRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             if let author = comment.author {
-                NavigationLink(value: ProfileRoute(author)) { Avatar(url: author.icon, size: 40) }
+                NavigationLink(value: ProfileRoute(author)) { Avatar(user: author, size: 40) }
                     .buttonStyle(.plain)
             } else {
                 Avatar(url: nil, size: 40)

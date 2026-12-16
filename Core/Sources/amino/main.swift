@@ -54,6 +54,7 @@ let timeFormat = Date.FormatStyle(date: .abbreviated, time: .shortened)
 func line(_ message: ChatMessage) -> String {
     var who = message.author?.nickname ?? message.uid ?? "?"
     if let style = message.author?.nameStyle { who += " [\(style.colors.joined(separator: "→"))]" }
+    if let frame = message.author?.avatarFrame { who += " {frame: \(frame.name ?? frame.frameId)}" }
     let body: String
     switch (message.type, message.mediaType) {
     case (0, 0): body = message.content ?? ""
