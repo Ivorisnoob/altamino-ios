@@ -52,7 +52,10 @@ struct EditProfileView: View {
                     HStack {
                         Text("Bio")
                         Spacer()
-                        Button(bioPreview ? "Edit" : "Preview") { withAnimation(.snappy) { bioPreview.toggle() } }
+                        Button(bioPreview ? "Edit" : "Preview") {
+                            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                            withAnimation(.snappy) { bioPreview.toggle() }
+                        }
                             .font(.system(size: 13, weight: .semibold))
                             .textCase(nil)
                     }

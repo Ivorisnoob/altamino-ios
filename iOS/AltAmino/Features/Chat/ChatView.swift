@@ -65,6 +65,8 @@ private struct ChatContent: View {
     @State private var highlighted: String?
     @State private var search: ChatSearch?
     @State private var viewingPack: StickerPackRoute?
+    /// Within a screen or so of the oldest loaded message.
+    @State private var nearTop = false
     /// Hidden until the first page is scrolled to the newest message, so it never flashes the top.
     @State private var positioned = false
     @Environment(\.dismiss) private var dismiss
@@ -92,11 +94,9 @@ private struct ChatContent: View {
                         ProgressView()
                             .tint(.white)
                             .padding(.vertical, 12)
-                            // Older messages load only after you scroll up to them yourself, never on open.
-                            .task(id: positioned && !atBottom ? room.entries.count : -1) {
-                                guard positioned, !atBottom else { return }
-                                DebugLog.log("chat", "scrolled to top: loading older")
-                                await room.loadOlder()
+                            .onAppear {
+                                // iOS 17 has no scroll geometry: the spinner coming into view is the cue.
+                                if #unavailable(iOS 18) { loadOlder(proxy, firstRow: rows.first?.id) }
                             }
                     }
                     ForEach(rows) { row in
@@ -110,6 +110,8 @@ private struct ChatContent: View {
             }
             // Pins the newest message to the bottom, also while older ones are added above.
             .defaultScrollAnchor(.bottom)
+            .nearTop($nearTop)
+            .onChange(of: nearTop) { _, near in if near { loadOlder(proxy, firstRow: rows.first?.id) } }
             .pullUpToRefresh {
                 DebugLog.log("chat", "pulled up: refreshing newest")
                 await room.load()
@@ -236,6 +238,22 @@ private struct ChatContent: View {
         }
     }
 
+    /// Loads one page of older messages when you've scrolled up to the top yourself (never on
+    /// open), and keeps the message you were looking at in place. It only fires again when you
+    /// scroll back up to the top, so a page can't set off the next one.
+    private func loadOlder(_ proxy: ScrollViewProxy, firstRow: String?) {
+        guard positioned, !atBottom, room.hasOlder, !room.isLoadingOlder else { return }
+        DebugLog.log("chat", "scrolled to top: loading older")
+        Task {
+            await room.loadOlder()
+            // The bottom anchor normally keeps the view still as rows go in above; if it didn't
+            // and we're still at the top, put the previously oldest message back at the top.
+            if nearTop, let firstRow {
+                proxy.scrollTo(firstRow, anchor: .top)
+            }
+        }
+    }
+
     /// Animated jumps across lazy rows can land short of the end, so it lands again afterwards.
     private func scrollToNewest(_ proxy: ScrollViewProxy) {
         withAnimation(.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
@@ -285,7 +303,10 @@ private struct ChatContent: View {
                 onDelete: { Task { try? await room.delete(model.entry) } },
                 onEdit: model.isMine && model.entry.delivery == .sent && model.message.isEditableText
                     ? { startEditing(model.message) } : nil,
-                onViewStickerPack: { viewingPack = StickerPackRoute(collectionId: $0) }
+                onViewStickerPack: {
+                    DebugLog.log("chat", "sticker pack \($0)")
+                    viewingPack = StickerPackRoute(collectionId: $0)
+                }
             )
         }
     }
@@ -852,5 +873,20 @@ private struct ChatSearchBar: View {
         .foregroundStyle(.white)
         .background(.ultraThinMaterial, ignoresSafeAreaEdges: .top)
         .onAppear { focused = true }
+    }
+}
+
+private extension View {
+    /// Tracks whether the scroll view is within about a screen of its top (iOS 18 and later).
+    @ViewBuilder func nearTop(_ near: Binding<Bool>) -> some View {
+        if #available(iOS 18, *) {
+            onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentOffset.y + geometry.contentInsets.top < geometry.containerSize.height
+            } action: { _, isNear in
+                near.wrappedValue = isNear
+            }
+        } else {
+            self
+        }
     }
 }

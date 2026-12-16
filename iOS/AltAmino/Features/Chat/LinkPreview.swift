@@ -111,9 +111,10 @@ struct LinkPreviewCard: View {
     }
 
     var body: some View {
-        // A ZStack, not a Group: an empty Group has no view to hang the task on, so it never ran.
-        ZStack {
-            if let preview { card(preview).transition(.opacity) }
+        // Always a real view, even before anything loads: an empty Group gives the task nothing
+        // to hang on, so it never ran.
+        Group {
+            if let preview { card(preview).transition(.opacity) } else { Color.clear.frame(width: 0, height: 0) }
         }
         .task(id: url) {
             guard preview == nil, LinkPreviews.shared.cached(url) == nil else { return }

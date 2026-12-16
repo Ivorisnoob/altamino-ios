@@ -76,6 +76,8 @@ struct ComposePostView: View {
                 Text("A kept draft opens again the next time you write a post here.")
             }
             .onAppear(perform: restoreDraft)
+            .onChange(of: mode) { _, _ in endEditing() }
+            .onDisappear(perform: endEditing)
             // Saves shortly after you stop typing.
             .task(id: DraftSnapshot(title: title, content: content, keys: images.map(\.image.key))) {
                 try? await Task.sleep(for: .milliseconds(600))
@@ -194,6 +196,11 @@ struct ComposePostView: View {
         content = content.components(separatedBy: "\n")
             .filter { $0.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(tag) != .orderedSame }
             .joined(separator: "\n")
+    }
+
+    /// Hides the keyboard and the editor bar with it.
+    private func endEditing() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     // MARK: Drafts and posting

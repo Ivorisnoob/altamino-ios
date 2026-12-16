@@ -142,6 +142,9 @@ struct MessageRow: View {
         } else if let sticker = message.stickerURL, sticker.scheme?.hasPrefix("http") == true || sticker.isFileURL {
             AnimatedImage(url: sticker)
                 .frame(width: 120, height: 120)
+                .contentShape(Rectangle())
+                // Like Amino: tapping a sticker shows its pack (long-press has it in the menu too).
+                .onTapGesture { if let pack = message.stickerCollectionId { onViewStickerPack(pack) } }
                 .padding(side, BubbleShape.tailWidth)
         } else if message.mediaType == 113 {
             bubbleText("[Sticker]")

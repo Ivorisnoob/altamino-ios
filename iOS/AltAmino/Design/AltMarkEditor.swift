@@ -67,6 +67,10 @@ struct AltMarkEditor: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
+    static func dismantleUIView(_ view: PlaceholderTextView, coordinator: Coordinator) {
+        view.resignFirstResponder()
+    }
+
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: AltMarkEditor
         var bar: UIView?
@@ -98,6 +102,14 @@ final class PlaceholderTextView: UITextView {
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
+
+    // Leaving the screen (sheet closed, Preview shown) while typing would leave the editor bar
+    // docked with no keyboard, and every screen after it would keep room for a keyboard that
+    // isn't there. Giving up the keyboard first takes the bar away with it.
+    override func willMove(toWindow newWindow: UIWindow?) {
+        if newWindow == nil, isFirstResponder { resignFirstResponder() }
+        super.willMove(toWindow: newWindow)
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
