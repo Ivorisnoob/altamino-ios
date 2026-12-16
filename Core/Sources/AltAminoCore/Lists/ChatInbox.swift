@@ -84,6 +84,22 @@ public final class ChatInbox {
 
     public var communitiesToCheckIn: [Community] { communities.filter { !checkedInToday.contains($0.ndcId) } }
 
+    public func hasCheckedIn(_ ndcId: Int) -> Bool { checkedInToday.contains(ndcId) }
+
+    /// Checks in to one community. True when you're checked in there today.
+    @discardableResult
+    public func checkIn(_ ndcId: Int) async -> Bool {
+        guard !checkedInToday.contains(ndcId) else { return true }
+        do {
+            _ = try await session.client.checkIn(ndcId: ndcId)
+            checkedInToday.insert(ndcId)
+            Self.saveCheckIns(checkedInToday)
+            return true
+        } catch {
+            return false
+        }
+    }
+
     /// Checks in to every community not yet checked in today.
     public func checkInToAll() async {
         guard !isCheckingIn else { return }

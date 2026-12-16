@@ -7,6 +7,7 @@ struct DiscoverView: View {
     @Environment(ChatInbox.self) private var inbox
     @State private var query = ""
     @State private var suggested: [Community] = []
+    @State private var liveNow: [LiveNowChat] = []
     @State private var results: [Community] = []
     @State private var isSearching = false
     @State private var loadError: String?
@@ -33,6 +34,8 @@ struct DiscoverView: View {
                 .frame(height: 42)
                 .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .padding(.horizontal, 16)
+
+                if query.isEmpty { LiveNowSection(chats: liveNow) }
 
                 Text(query.isEmpty ? "Suggested for you" : "Results")
                     .font(.system(size: 22, weight: .heavy))
@@ -88,7 +91,12 @@ struct DiscoverView: View {
         .background(Theme.background)
         .toolbar(.hidden, for: .navigationBar)
         .task { await loadSuggested() }
-        .refreshable { await loadSuggested(force: true) }
+        .task { await loadLiveNow() }
+        .refreshable {
+            async let live: Void = loadLiveNow()
+            await loadSuggested(force: true)
+            await live
+        }
         .task(id: query) {
             let text = query.trimmingCharacters(in: .whitespaces)
             guard !text.isEmpty else { results = []; isSearching = false; return }
@@ -100,6 +108,10 @@ struct DiscoverView: View {
             results = found
             isSearching = false
         }
+    }
+
+    private func loadLiveNow() async {
+        if let chats = try? await session.client.liveNow(size: 20) { liveNow = chats }
     }
 
     private func loadSuggested(force: Bool = false) async {

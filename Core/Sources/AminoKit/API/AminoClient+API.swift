@@ -201,9 +201,9 @@ extension AminoClient {
             .cached(as: start == 0 ? "chats-\(ndcId)" : nil)
     }
 
-    /// Recommended public chats in a community.
-    public func publicChats(ndcId: Int, start: Int = 0, size: Int = 25) async throws -> [ChatThread] {
-        try await perform(.list("/x\(ndcId)/s/chat/thread", query: [("type", "public-all"), ("filterType", "recommended"), ("start", "\(start)"), ("size", "\(size)")], key: "threadList"))
+    /// A community's public chats, recommended ones first or newest first.
+    public func publicChats(ndcId: Int, order: PublicChatOrder = .recommended, start: Int = 0, size: Int = 25) async throws -> [ChatThread] {
+        try await perform(.list("/x\(ndcId)/s/chat/thread", query: [("type", "public-all"), ("filterType", order.rawValue), ("start", "\(start)"), ("size", "\(size)")], key: "threadList"))
     }
 
     public func chat(ndcId: Int, threadId: String) async throws -> ChatThread {

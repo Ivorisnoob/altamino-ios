@@ -10,6 +10,8 @@ public struct Community: Sendable, Hashable, Identifiable, Decodable {
     public var themeColor: String?
     public var cover: URL?
     public var link: URL?
+    /// The front page tabs and side menu. Only the full community info has them.
+    public var layout: CommunityLayout?
 
     public var id: Int { ndcId }
 
@@ -27,6 +29,7 @@ public struct Community: Sendable, Hashable, Identifiable, Decodable {
         cover = c.media("promotionalMediaList").first { $0.url != nil }?.url
             ?? c.object("launchPage")?.media("mediaList").first { $0.url != nil }?.url
         link = c.url("link")
+        layout = c.object("configuration").map(CommunityLayout.init(configuration:))
     }
 
     public static func == (a: Self, b: Self) -> Bool {

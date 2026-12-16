@@ -2,27 +2,38 @@ import AminoKit
 import Foundation
 import Observation
 
-/// A community's newest posts, paged.
+/// A community's newest posts, or the newest from people you follow, paged.
 @MainActor
 @Observable
 public final class PostFeed {
+    public enum Source: Sendable { case latest, following }
+
     public let ndcId: Int
+    public let source: Source
     public private(set) var posts: [Post] = []
     public private(set) var state: LoadState = .idle
     public private(set) var hasMore = true
     @ObservationIgnored private var nextToken: String?
     @ObservationIgnored private let session: AminoSession
 
-    public init(session: AminoSession, ndcId: Int) {
+    public init(session: AminoSession, ndcId: Int, source: Source = .latest) {
         self.session = session
         self.ndcId = ndcId
+        self.source = source
+    }
+
+    private func page(after token: String? = nil) async throws -> PostPage {
+        switch source {
+        case .latest: try await session.client.latestPosts(ndcId: ndcId, pageToken: token)
+        case .following: try await session.client.followingPosts(ndcId: ndcId, pageToken: token)
+        }
     }
 
     public func load() async {
         guard !state.isLoading else { return }
         state = .loading
         do {
-            let page = try await session.client.latestPosts(ndcId: ndcId)
+            let page = try await page()
             posts = page.posts
             nextToken = page.nextPageToken
             hasMore = page.nextPageToken != nil && !page.posts.isEmpty
@@ -36,7 +47,7 @@ public final class PostFeed {
         guard hasMore, state == .loaded, let token = nextToken else { return }
         state = .loading
         do {
-            let page = try await session.client.latestPosts(ndcId: ndcId, pageToken: token)
+            let page = try await page(after: token)
             let known = Set(posts.map(\.id))
             posts += page.posts.filter { !known.contains($0.id) }
             nextToken = page.nextPageToken

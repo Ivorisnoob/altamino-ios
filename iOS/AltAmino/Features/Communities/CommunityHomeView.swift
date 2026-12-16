@@ -1,78 +1,47 @@
 import AltAminoCore
 import SwiftUI
 
-/// A community: its cover and details, joining or leaving, your chats there and its public chats.
+/// A community, laid out like Amino's: the cover with its icon, name, members and Leaderboards,
+/// the community's own tabs (from its settings), and a floating bar with the side menu, who's
+/// online, a new post, your chats here and your profile. Scrolling past the cover pins a compact
+/// bar with the name and the tabs.
 struct CommunityHomeView: View {
     @Environment(AminoSession.self) private var session
     @Environment(ChatInbox.self) private var inbox
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.navigator) private var navigator
     let community: Community
 
-    @State private var tab: Tab = .posts
-    @State private var feed: PostFeed?
-    @State private var wiki: WikiCatalogModel?
+    @State private var home: CommunityHome?
+    @State private var page: CommunityPage?
+    @State private var collapsed = false
+    @State private var showsMenu = false
+    @State private var showsActivity = false
     @State private var composing = false
-    @State private var publicChats: [ChatThread] = []
-    @State private var publicState: LoadState = .idle
     @State private var isJoining = false
     @State private var confirmLeave = false
     @State private var error: String?
 
-    enum Tab: Hashable { case posts, wiki, myChats, publicChats }
-
     private var joined: Bool { inbox.isJoined(community.ndcId) }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                header
-                Picker("Show", selection: $tab) {
-                    Text("Posts").tag(Tab.posts)
-                    Text("Wiki").tag(Tab.wiki)
-                    if joined { Text("My Chats").tag(Tab.myChats) }
-                    Text(joined ? "Public" : "Public Chats").tag(Tab.publicChats)
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-
-                if tab == .posts {
-                    posts
-                } else if tab == .wiki {
-                    if let wiki { WikiCatalogSection(model: wiki) }
-                } else if tab == .myChats && joined {
-                    let list = inbox.list(for: community.ndcId)
-                    threadRows(list.threads, isLoading: list.state.isLoading, empty: "You haven't joined any chats here yet.")
-                        .task { if list.state == .idle { await list.load() } }
-                } else {
-                    threadRows(publicChats, isLoading: publicState.isLoading || publicState == .idle, empty: "No public chats yet.")
-                        .task { await loadPublic() }
-                }
+        GeometryReader { proxy in
+            if let home {
+                content(home, topInset: proxy.safeAreaInsets.top)
+            } else {
+                Theme.background.ignoresSafeArea()
             }
-            .padding(.bottom, 30)
         }
-        .scrollIndicators(.hidden)
         .background(Theme.background)
-        .ignoresSafeArea(edges: .top)
-        .overlay(alignment: .top) { topBar }
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .onAppear {
-            if feed == nil { feed = PostFeed(session: session, ndcId: community.ndcId) }
-            if wiki == nil { wiki = WikiCatalogModel(session: session, ndcId: community.ndcId) }
-        }
-        .refreshable {
-            switch tab {
-            case .posts: await feed?.load()
-            case .wiki: await wiki?.load()
-            case .myChats: await inbox.list(for: community.ndcId).load()
-            case .publicChats: await loadPublic(force: true)
-            }
+            if home == nil { home = CommunityHome(session: session, community: community) }
         }
         .confirmationDialog("Leave \(community.name)?", isPresented: $confirmLeave, titleVisibility: .visible) {
             Button("Leave Community", role: .destructive) {
                 Task {
-                    do { try await inbox.leave(community.ndcId); tab = .posts } catch { self.error = AminoError.wrap(error).message }
+                    do { try await inbox.leave(community.ndcId) } catch { self.error = AminoError.wrap(error).message }
                 }
             }
         }
@@ -81,157 +50,150 @@ struct CommunityHomeView: View {
         } message: { Text(error ?? "") }
     }
 
-    private var topBar: some View {
-        HStack {
-            Button { dismiss() } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 18, weight: .bold))
-                    .frame(width: 38, height: 38)
-                    .background(.ultraThinMaterial, in: Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Back")
-            Spacer()
-            if joined {
-                Menu {
-                    if let url = community.link {
-                        ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
+    private func content(_ home: CommunityHome, topInset: CGFloat) -> some View {
+        let theme = CommunityTheme(home.community)
+        let current = page ?? home.layout.startTab
+        let tabs = home.layout.homeTabs
+        return ScrollView {
+            VStack(spacing: 0) {
+                CommunityBanner(home: home, theme: theme, topInset: topInset) { select(.leaderboards) }
+                    .onGeometryChange(for: Bool.self) { geometry in
+                        geometry.frame(in: .named("community")).maxY < topInset + 50
+                    } action: { isUnder in
+                        collapsed = isUnder
                     }
-                    Button(role: .destructive) { confirmLeave = true } label: { Label("Leave Community", systemImage: "rectangle.portrait.and.arrow.right") }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 18, weight: .bold))
-                        .frame(width: 38, height: 38)
-                        .background(.ultraThinMaterial, in: Circle())
-                }
+                CommunityTabStrip(tabs: tabs, selection: current, theme: theme, onSelect: select)
+                    .opacity(collapsed ? 0 : 1)
+                CommunityPageView(home: home, page: current, joined: joined, theme: theme, compose: { composing = true })
+                    .padding(.bottom, 120)
             }
         }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 12)
-    }
-
-    private var header: some View {
-        ZStack(alignment: .bottomLeading) {
-            RemoteImage(url: community.cover ?? community.icon, maxPixel: 1200)
-                .frame(height: 280)
-                .frame(maxWidth: .infinity)
-                .clipped()
-                .overlay(LinearGradient(colors: [.black.opacity(0.4), .clear, Theme.background], startPoint: .top, endPoint: .bottom))
-
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .bottom, spacing: 12) {
-                    RemoteImage(url: community.icon, maxPixel: 240)
-                        .frame(width: 72, height: 72)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.9), lineWidth: 2))
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(community.name)
-                            .font(.system(size: 24, weight: .heavy))
-                            .lineLimit(2)
-                        Text("\(community.membersCount.formatted()) members")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.75))
-                    }
-                    .readableOnImages()
-                }
-                if !community.tagline.isEmpty {
-                    Text(community.tagline)
-                        .font(.system(size: 14))
-                        .foregroundStyle(.white.opacity(0.85))
-                        .lineLimit(3)
-                }
-                if !joined {
-                    Button {
-                        isJoining = true
-                        Task {
-                            do {
-                                try await inbox.join(community)
-                                tab = .myChats
-                            } catch {
-                                self.error = AminoError.wrap(error).message
-                            }
-                            isJoining = false
-                        }
-                    } label: {
-                        ZStack {
-                            Text("Join Community").font(.system(size: 16, weight: .heavy)).opacity(isJoining ? 0 : 1)
-                            if isJoining { ProgressView().tint(.black) }
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 46)
-                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .foregroundStyle(.black)
-                    }
-                    .buttonStyle(PressableStyle())
-                    .disabled(isJoining)
-                }
+        .coordinateSpace(.named("community"))
+        .scrollIndicators(.hidden)
+        .ignoresSafeArea(edges: .top)
+        .refreshable { await refresh(home, current) }
+        .overlay(alignment: .top) {
+            CommunityTopBar(home: home, theme: theme, collapsed: collapsed, tabs: tabs, selection: current,
+                            onBack: { dismiss() }, onSelect: select,
+                            onShare: home.community.link, onLeave: joined ? { confirmLeave = true } : nil)
+        }
+        .overlay(alignment: .bottom) { bottom(home, theme: theme) }
+        .overlay {
+            if showsMenu {
+                CommunityDrawer(home: home, theme: theme, current: current,
+                                onClose: { withAnimation(.snappy) { showsMenu = false } },
+                                onSelect: { picked in
+                                    withAnimation(.snappy) { showsMenu = false }
+                                    select(picked)
+                                },
+                                onMembers: {
+                                    withAnimation(.snappy) { showsMenu = false }
+                                    showsActivity = true
+                                },
+                                onExit: { dismiss() },
+                                onOpen: { other in
+                                    withAnimation(.snappy) { showsMenu = false }
+                                    navigator.pop()
+                                    navigator.push(CommunityRoute(community: other))
+                                },
+                                onLeave: joined ? { confirmLeave = true } : nil)
+                    .transition(.move(edge: .leading))
             }
-            .padding(.horizontal, 16)
+        }
+        .animation(.snappy, value: showsMenu)
+        .task { if home.state == .idle { await home.load() } }
+        .sheet(isPresented: $showsActivity) {
+            WhatsHappeningSheet(board: home.activity, community: home.community, theme: theme) { person in
+                showsActivity = false
+                navigator.push(ProfileRoute(uid: person.uid, ndcId: community.ndcId, preview: person))
+            }
+        }
+        .sheet(isPresented: $composing) {
+            ComposePostView(feed: home.latest, communityName: home.community.name)
         }
     }
 
-    @ViewBuilder private var posts: some View {
-        if let feed {
-            LazyVStack(spacing: 12) {
-                if joined {
-                    Button { composing = true } label: {
-                        HStack(spacing: 10) {
-                            Avatar(user: session.me, size: 30)
-                            Text("Write a post…").foregroundStyle(Theme.secondaryText)
-                            Spacer()
-                            Image(systemName: "square.and.pencil").foregroundStyle(Theme.accent)
-                        }
-                        .padding(12)
-                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    }
-                    .buttonStyle(PressableStyle())
-                    .sheet(isPresented: $composing) { ComposePostView(feed: feed, communityName: community.name) }
-                }
-                ForEach(feed.posts) { post in
-                    NavigationLink(value: PostRoute(post: post)) { PostRow(post: post) }
-                        .buttonStyle(PressableStyle())
-                        .onAppear { if post.id == feed.posts.last?.id { Task { await feed.loadMore() } } }
-                }
-                if feed.posts.isEmpty {
-                    Group {
-                        if feed.state.isLoading || feed.state == .idle { ProgressView() }
-                        else { Text(feed.state.error?.message ?? "No posts yet.").foregroundStyle(Theme.secondaryText) }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 40)
-                }
-            }
-            .padding(.horizontal, 16)
-            .task { if feed.state == .idle { await feed.load() } }
-        }
-    }
-
-    @ViewBuilder private func threadRows(_ threads: [ChatThread], isLoading: Bool, empty: String) -> some View {
-        if threads.isEmpty {
-            Group {
-                if isLoading { ProgressView() } else { Text(empty).foregroundStyle(Theme.secondaryText) }
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.top, 40)
+    @ViewBuilder private func bottom(_ home: CommunityHome, theme: CommunityTheme) -> some View {
+        if joined {
+            CommunityBottomBar(home: home, theme: theme,
+                               onMenu: { withAnimation(.snappy) { showsMenu = true } },
+                               onOnline: { showsActivity = true },
+                               onCompose: { composing = true },
+                               onChats: { select(.myChats) },
+                               onMe: {
+                                   guard let uid = session.uid else { return }
+                                   navigator.push(ProfileRoute(uid: uid, ndcId: community.ndcId, preview: home.me))
+                               })
         } else {
-            LazyVStack(spacing: 0) {
-                ForEach(threads) { thread in
-                    NavigationLink(value: ChatRoute(thread)) {
-                        ChatRow(thread: thread, me: session.uid)
-                    }
-                    .buttonStyle(RowPressStyle())
+            Button(action: join) {
+                ZStack {
+                    Text("Join Community").font(.system(size: 17, weight: .heavy)).opacity(isJoining ? 0 : 1)
+                    if isJoining { ProgressView().tint(.white) }
                 }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .background(theme.accent, in: Capsule())
+                .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
             }
+            .buttonStyle(PressableStyle())
+            .disabled(isJoining)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 8)
         }
     }
 
-    private func loadPublic(force: Bool = false) async {
-        guard force || publicState == .idle else { return }
-        publicState = .loading
-        do {
-            publicChats = try await session.client.publicChats(ndcId: community.ndcId, size: 50)
-            publicState = .loaded
-        } catch {
-            publicState = .failed(.wrap(error))
+    private func select(_ picked: CommunityPage) {
+        guard page != picked else { return }
+        page = picked
+    }
+
+    private func join() {
+        isJoining = true
+        Task {
+            do {
+                try await inbox.join(community)
+                await home?.loadMe()
+            } catch {
+                self.error = AminoError.wrap(error).message
+            }
+            isJoining = false
         }
+    }
+
+    private func refresh(_ home: CommunityHome, _ page: CommunityPage) async {
+        async let info: Void = home.load()
+        switch page {
+        case .latest: await home.latest.load()
+        case .following: await home.following.load()
+        case .publicChats: await home.publicChats.load()
+        case .leaderboards: await home.leaderboard.show()
+        case .guidelines: await home.loadGuidelines(force: true)
+        case .myChats: await inbox.list(for: home.ndcId).load()
+        case .catalog: await home.wiki.load()
+        case .featured, .other: break
+        }
+        await info
+    }
+}
+
+/// The colours a community page is drawn in, from its theme colour.
+struct CommunityTheme {
+    /// The community's colour, for the header, tabs and buttons.
+    let accent: Color
+    /// A darker shade for bars over pictures.
+    let deep: Color
+
+    init(_ community: Community) {
+        let hex = community.themeColor ?? "#3B3F58"
+        accent = Color(hex: hex)
+        deep = Self.shade(hex, by: 0.62)
+    }
+
+    /// The colour with each channel scaled down (0...1), for a darker shade on iOS 17.
+    private static func shade(_ hex: String, by factor: Double) -> Color {
+        let digits = hex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+        guard digits.count == 6, let value = UInt32(digits, radix: 16) else { return Color(hex: hex) }
+        let r = Double((value >> 16) & 0xFF) / 255, g = Double((value >> 8) & 0xFF) / 255, b = Double(value & 0xFF) / 255
+        return Color(red: r * factor, green: g * factor, blue: b * factor)
     }
 }

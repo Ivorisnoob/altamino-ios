@@ -149,6 +149,29 @@ func line(_ message: ChatMessage) -> String {
             print("\(p.author?.nickname ?? "?"): \(p.title.prefix(40))  ♥\(p.likes) 💬\(p.commentsCount)  cover \(p.cover != nil)  \(PostMarkup.plain(p.content).prefix(50))")
         }
 
+    case "community":
+        // amino community <ndcId>: the front page as the app reads it (read-only)
+        let ndc = intArg(0, "ndcId")
+        async let info = client.community(ndc)
+        async let featured = client.featuredPosts(ndcId: ndc, size: 20)
+        async let activity = client.activity(ndcId: ndc)
+        async let leaders = client.members(.leaders, ndcId: ndc)
+        async let board = client.leaderboard(.activeToday, ndcId: ndc, size: 3)
+        let community = try await info
+        let layout = community.layout ?? .standard
+        print("\(community.name)  \(community.membersCount) members  theme \(community.themeColor ?? "-")  layout from server \(community.layout != nil)")
+        print("tabs: \(layout.homeTabs.map(\.title)), start \(layout.startTab.title)")
+        print("menu: \(layout.menu.map(\.title))  more: \(layout.moreMenu.map(\.title))")
+        print("leaderboards: \(layout.leaderboards.map { "\($0.title) \($0.subtitle)" })")
+        for entry in try await featured { print("  \(entry.isPinned ? "📌" : "★") \(entry.post.title.prefix(40))  cover \(entry.post.cover != nil)") }
+        for topic in try await activity { print("  \(topic.kind.title): \(topic.count)") }
+        let staff = try await leaders
+        print("leaders: \(staff.count) \(staff.people.map(\.nickname).joined(separator: ", ").prefix(80))")
+        for row in try await board { print("  #\(row.profile.nickname.prefix(20))  \(row.activeSeconds / 60) min") }
+        for chat in try await client.liveNow(size: 5) {
+            print("  live: \(chat.thread.title ?? "?")  \(chat.community?.name ?? "x\(chat.thread.ndcId)")  \(chat.thread.membersCount)  kind \(chat.thread.liveKind)")
+        }
+
     case "stickers":
         for c in try await client.stickerCollections(ndcId: intArg(0, "ndcId")) {
             print("\(c.collectionId)  \(c.name)  \(c.stickers.count) stickers  first \(c.stickers.first?.icon?.absoluteString ?? "-")")
