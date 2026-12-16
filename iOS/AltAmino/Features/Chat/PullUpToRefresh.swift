@@ -14,7 +14,8 @@ private struct PullUpToRefresh: ViewModifier {
     @State private var pull: CGFloat = 0
     @State private var isRefreshing = false
     @State private var didRefresh = 0
-    private let threshold: CGFloat = 70
+    /// Overscroll already resists the finger, so a short distance is plenty.
+    private let threshold: CGFloat = 34
 
     func body(content: Content) -> some View {
         if #available(iOS 18, *) {
