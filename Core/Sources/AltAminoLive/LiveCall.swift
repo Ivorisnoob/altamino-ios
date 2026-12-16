@@ -36,8 +36,8 @@ public final class LiveCall {
     public private(set) var levels: [String: Float] = [:]
     /// People whose mic is on, by uid.
     public private(set) var openMics: Set<String> = []
-    /// Something the user should know (a failed action, a host's decision). The UI clears it.
-    public var notice: String?
+    /// Tells the user something (a failed action, a host's decision). `LiveCenter` shows it.
+    var onNotice: ((String) -> Void)?
     /// The chat is on screen; the floating window hides then.
     public var isChatOnScreen = false
     /// How loud each person plays for you (0...2, 1 = as sent), by uid.
@@ -65,10 +65,17 @@ public final class LiveCall {
     public var myUid: String? { session.uid }
     /// Hosts and co-hosts (and both people in a private chat) run the session.
     public var isOrganizer: Bool { thread.isOrganizer(session.uid) }
+    /// Only the chat's members can go on stage; anyone else who can open the chat (a public chat
+    /// they haven't joined) can still listen.
+    public var canTakeStage: Bool { thread.isMember }
     /// Listeners can go on stage without asking.
-    public var canSpeakFreely: Bool { isOrganizer || !thread.speakersNeedApproval }
+    public var canSpeakFreely: Bool { canTakeStage && (isOrganizer || !thread.speakersNeedApproval) }
     /// Your mic's level right now (0...1), for a meter. Read it on a timer while one is shown.
     public var micLevel: Float { media.localLevel }
+
+    private func tell(_ message: String) {
+        onNotice?(message)
+    }
 
     /// Called once when the session ends, however it ends.
     var onEnded: ((String?) -> Void)?
@@ -138,7 +145,7 @@ public final class LiveCall {
         do {
             try await session.realtime.setLiveKind(.none, ndcId: ndcId, threadId: threadId)
         } catch {
-            notice = AminoError.wrap(error).message
+            tell(AminoError.wrap(error).message)
             return
         }
         await leave()
@@ -150,7 +157,7 @@ public final class LiveCall {
     public func setMic(_ on: Bool) async {
         guard role == .speaker else { return }
         if on, !(await LiveAudio.requestMicrophone()) {
-            notice = "Microphone access is off. Allow it in Settings to talk."
+            tell("Microphone access is off. Allow it in Settings to talk.")
             return
         }
         wantsMic = on
@@ -165,7 +172,7 @@ public final class LiveCall {
             isMicOn = on && media.canPublish
         } catch {
             isMicOn = false
-            notice = "Couldn't turn on the microphone."
+            tell("Couldn't turn on the microphone.")
             DebugLog.log("live", "mic \(on) failed: \(error)")
         }
     }
@@ -173,6 +180,10 @@ public final class LiveCall {
     /// Listeners: goes on stage, or asks a host first when the chat needs that.
     public func goOnStage() async {
         guard role == .listener, !isEnded else { return }
+        guard canTakeStage else {
+            tell("Join the chat to speak.")
+            return
+        }
         guard canSpeakFreely || approved else {
             await askToSpeak()
             return
@@ -189,7 +200,7 @@ public final class LiveCall {
             }
             await setMic(true)
         } catch {
-            notice = AminoError.wrap(error).message
+            tell(AminoError.wrap(error).message)
         }
     }
 
@@ -198,16 +209,20 @@ public final class LiveCall {
         guard role == .speaker, !isEnded else { return }
         wantsMic = false
         await applyMic()
-        do { try await take(.listener) } catch { notice = AminoError.wrap(error).message }
+        do { try await take(.listener) } catch { tell(AminoError.wrap(error).message) }
     }
 
     public func askToSpeak() async {
         guard role == .listener, !hasAskedToSpeak else { return }
+        guard canTakeStage else {
+            tell("Join the chat to speak.")
+            return
+        }
         do {
             try await session.realtime.requestToSpeak(ndcId: ndcId, threadId: threadId)
             hasAskedToSpeak = true
         } catch {
-            notice = AminoError.wrap(error).message
+            tell(AminoError.wrap(error).message)
         }
     }
 
@@ -221,15 +236,15 @@ public final class LiveCall {
 
 
     public func approve(_ uid: String) async {
-        do { try await session.realtime.approveSpeakRequest(uid: uid, ndcId: ndcId, threadId: threadId) } catch { notice = AminoError.wrap(error).message }
+        do { try await session.realtime.approveSpeakRequest(uid: uid, ndcId: ndcId, threadId: threadId) } catch { tell(AminoError.wrap(error).message) }
     }
 
     public func decline(_ uid: String) async {
-        do { try await session.realtime.declineSpeakRequest(uid: uid, ndcId: ndcId, threadId: threadId) } catch { notice = AminoError.wrap(error).message }
+        do { try await session.realtime.declineSpeakRequest(uid: uid, ndcId: ndcId, threadId: threadId) } catch { tell(AminoError.wrap(error).message) }
     }
 
     public func declineAll() async {
-        do { try await session.realtime.clearSpeakRequests(ndcId: ndcId, threadId: threadId) } catch { notice = AminoError.wrap(error).message }
+        do { try await session.realtime.clearSpeakRequests(ndcId: ndcId, threadId: threadId) } catch { tell(AminoError.wrap(error).message) }
     }
 
     public func moveToListeners(_ uid: String) async {
@@ -237,7 +252,7 @@ public final class LiveCall {
             try await session.realtime.moveToListeners(uid: uid, ndcId: ndcId, threadId: threadId)
             session.lives.setRole(.listener, uid: uid, threadId: threadId)
         } catch {
-            notice = AminoError.wrap(error).message
+            tell(AminoError.wrap(error).message)
         }
     }
 
@@ -356,7 +371,7 @@ public final class LiveCall {
                 if let uid = session.uid { session.lives.setRole(.listener, uid: uid, threadId: threadId) }
                 wantsMic = false
                 Task { await applyMic() }
-                notice = "A host moved you to the listeners."
+                tell("A host moved you to the listeners.")
             case .speakApproved:
                 approved = true
                 hasAskedToSpeak = false

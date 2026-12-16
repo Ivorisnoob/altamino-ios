@@ -111,7 +111,10 @@ struct DiscoverView: View {
     }
 
     private func loadLiveNow() async {
-        if let chats = try? await session.client.liveNow(size: 20) { liveNow = chats }
+        if let chats = try? await session.client.liveNow(size: 20) {
+            session.lives.note(chats.map(\.thread))
+            liveNow = chats
+        }
     }
 
     private func loadSuggested(force: Bool = false) async {

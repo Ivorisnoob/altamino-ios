@@ -42,7 +42,7 @@ struct EditProfileView: View {
                 }
                 Section {
                     if bioPreview {
-                        RichContent(raw: bio.isEmpty ? " " : bio, size: 15)
+                        RichContent(raw: bio.isEmpty ? " " : bio, media: model.profile?.media ?? [], size: 15)
                             .padding(.vertical, 4)
                     } else {
                         AltMarkEditor(text: $bio, placeholder: "Tell people about yourself", font: .systemFont(ofSize: 16), minHeight: 120)

@@ -239,9 +239,10 @@ private struct PublicChatroomsPage: View {
     }
 }
 
-/// A public chat in the grid: its background (or icon) with the host's face in the corner, then
-/// the title, member count and when it was last active.
+/// A public chat in the grid: its background (or icon) with the host's face in the corner (and a
+/// Live chip while something is live in it), then the title, member count and when it was last active.
 struct PublicChatCard: View {
+    @Environment(AminoSession.self) private var session
     let thread: ChatThread
 
     var body: some View {
@@ -252,11 +253,15 @@ struct PublicChatCard: View {
                 .clipped()
                 .background(Theme.surfaceRaised)
                 .overlay(alignment: .topLeading) {
-                    if let host = thread.host {
-                        Avatar(user: host, size: 28)
-                            .overlay(Circle().strokeBorder(.white, lineWidth: 1.5))
-                            .padding(6)
+                    HStack(spacing: 4) {
+                        if let host = thread.host {
+                            Avatar(user: host, size: 28)
+                                .overlay(Circle().strokeBorder(.white, lineWidth: 1.5))
+                        }
+                        let kind = session.lives.kind(of: thread)
+                        if kind != .none { LiveChip(kind: kind) }
                     }
+                    .padding(6)
                 }
             VStack(alignment: .leading, spacing: 5) {
                 Text(thread.title ?? "Chat")

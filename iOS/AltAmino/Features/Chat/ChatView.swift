@@ -78,6 +78,8 @@ private struct ChatContent: View {
     @Environment(\.navigator) private var navigator
     @State private var settings: ChatSettings?
     @State private var stickers: StickerLibrary?
+    /// Someone in the voice chat whose card is open.
+    @State private var livePerson: LiveMember?
     @FocusState private var inputFocused: Bool
 
     private var thread: ChatThread? { room.thread ?? fallbackThread }
@@ -186,7 +188,7 @@ private struct ChatContent: View {
             .safeAreaInset(edge: .top, spacing: 0) { topBar }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if room.thread?.isMember == false {
-                    JoinChatBar(room: room)
+                    JoinChatBar(room: room, isLive: room.live.isLive || live.isIn(threadId: room.threadId))
                 } else {
                 ChatInputBar(
                     draft: $draft,
@@ -232,6 +234,7 @@ private struct ChatContent: View {
             if left == true { settings = nil; navigator.pop(2) }
         }
         .sensoryFeedback(.impact(weight: .light), trigger: sentCount)
+        .overlay { LiveMemberCardHost(room: room, member: $livePerson) }
     }
 
     /// Makes sure the list sits on the newest message, then reveals it.
@@ -360,11 +363,13 @@ private struct ChatContent: View {
                 if isLive {
                     // Amino's stage: host, everyone in the voice chat, and the seats. The seats
                     // fold away while you type so the keyboard leaves room for the messages.
-                    LiveStageView(room: room, thread: thread, showsSeats: !inputFocused)
-                        .background(.ultraThinMaterial.opacity(0.85))
+                    LiveStageView(room: room, thread: thread, showsSeats: !inputFocused) { livePerson = $0 }
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
+            // One solid backing for the header and the stage, so messages scrolling under them
+            // don't show through.
+            .background { ChatChromeBackground().ignoresSafeArea(edges: .top) }
             // GO LIVE hangs under the title, over the messages, like Amino's.
             .overlay(alignment: .bottomLeading) {
                 GoLivePill(room: room, thread: thread)
@@ -406,9 +411,11 @@ private struct ChatContent: View {
 
 }
 
-/// Shown instead of the message bar in a public chat you haven't joined.
+/// Shown instead of the message bar in a public chat you haven't joined. While the chat is live,
+/// the voice chat buttons sit beside it: you can listen without joining the chat.
 struct JoinChatBar: View {
     let room: ChatRoom
+    var isLive = false
     @State private var isJoining = false
     @State private var error: String?
 
@@ -417,27 +424,38 @@ struct JoinChatBar: View {
             if let error {
                 Text(error).font(.caption).foregroundStyle(Theme.unreadRed)
             }
-            Button {
-                isJoining = true
-                Task {
-                    do { try await room.join(); error = nil } catch { self.error = AminoError.wrap(error).message }
-                    isJoining = false
+            HStack(spacing: 8) {
+                if isLive {
+                    LiveBarControls(room: room)
+                        .transition(.move(edge: .leading).combined(with: .opacity))
                 }
-            } label: {
-                ZStack {
-                    Text("Join Chat").font(.system(size: 16, weight: .heavy)).opacity(isJoining ? 0 : 1)
-                    if isJoining { ProgressView().tint(.black) }
-                }
-                .frame(maxWidth: .infinity, minHeight: 46)
-                .background(Theme.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .foregroundStyle(.black)
+                joinButton
             }
-            .buttonStyle(PressableStyle())
-            .disabled(isJoining)
+            .animation(.snappy, value: isLive)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(.ultraThinMaterial)
+    }
+
+    private var joinButton: some View {
+        Button {
+            isJoining = true
+            Task {
+                do { try await room.join(); error = nil } catch { self.error = AminoError.wrap(error).message }
+                isJoining = false
+            }
+        } label: {
+            ZStack {
+                Text("Join Chat").font(.system(size: 16, weight: .heavy)).opacity(isJoining ? 0 : 1)
+                if isJoining { ProgressView().tint(.black) }
+            }
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .background(Theme.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .foregroundStyle(.black)
+        }
+        .buttonStyle(PressableStyle())
+        .disabled(isJoining)
     }
 }
 
@@ -495,7 +513,16 @@ struct ChatHeader: View {
         .padding(.leading, 4)
         .padding(.trailing, 6)
         .frame(height: 50)
-        .background(.ultraThinMaterial.opacity(0.85), ignoresSafeAreaEdges: .top)
+    }
+}
+
+/// Behind the chat's header (and the voice chat stage under it): frosted, and dark enough that
+/// the messages scrolling beneath don't read through.
+struct ChatChromeBackground: View {
+    var body: some View {
+        Rectangle()
+            .fill(.ultraThinMaterial)
+            .overlay(Color.black.opacity(0.45))
     }
 }
 
@@ -911,7 +938,7 @@ private struct ChatSearchBar: View {
             }
         }
         .foregroundStyle(.white)
-        .background(.ultraThinMaterial, ignoresSafeAreaEdges: .top)
+        .background { ChatChromeBackground().ignoresSafeArea(edges: .top) }
         .onAppear { focused = true }
     }
 }

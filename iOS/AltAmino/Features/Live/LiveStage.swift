@@ -59,13 +59,17 @@ struct LiveStageView: View {
     let room: ChatRoom
     let thread: ChatThread?
     var showsSeats = true
+    /// Opens someone's card (the chat shows it over everything).
+    var onPerson: (LiveMember) -> Void = { _ in }
 
-    @State private var person: LiveMember?
     @State private var showRequests = false
     @State private var showInvite = false
     @State private var showEveryone = false
 
     static let seatCount = 6
+    static let seatSize: CGFloat = 60
+    /// A seat and the name under it.
+    static let seatHeight: CGFloat = 86
 
     private var call: LiveCall? {
         guard let call = live.call, call.threadId == room.threadId, !call.isEnded else { return nil }
@@ -92,9 +96,6 @@ struct LiveStageView: View {
         .padding(.top, 8)
         .padding(.bottom, 6)
         .animation(.snappy, value: status.members.map(\.uid))
-        .sheet(item: $person) { member in
-            LiveMemberCard(room: room, member: member)
-        }
         .sheet(isPresented: $showRequests) {
             if let call { LiveRequestsSheet(call: call) }
         }
@@ -102,13 +103,16 @@ struct LiveStageView: View {
             LiveInviteSheet(room: room)
         }
         .sheet(isPresented: $showEveryone) {
-            LiveListenersSheet(room: room)
+            LiveListenersSheet(room: room) { member in
+                showEveryone = false
+                onPerson(member)
+            }
         }
     }
 
     @ViewBuilder private var hostSeat: some View {
         if let host {
-            Button { person = host } label: {
+            Button { onPerson(host) } label: {
                 LiveSeat(member: host, call: call, size: 56, label: .host)
             }
             .buttonStyle(.plain)
@@ -121,8 +125,10 @@ struct LiveStageView: View {
     private var strip: some View {
         HStack(spacing: 8) {
             Button { showEveryone = true } label: {
-                VStack(spacing: 3) {
-                    Circle().fill(Theme.accent).frame(width: 7, height: 7)
+                VStack(spacing: 2) {
+                    Image(systemName: "headphones")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Theme.accent)
                     Text("\(status.members.count)")
                         .font(.system(size: 16, weight: .semibold).monospacedDigit())
                         .foregroundStyle(.white)
@@ -166,6 +172,16 @@ struct LiveStageView: View {
                 .accessibilityLabel("\(call.speakRequests.count) asking to speak")
             }
 
+            if (room.thread ?? thread)?.isMember == true {
+                inviteButton
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 52)
+        .background(.black.opacity(0.3), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private var inviteButton: some View {
             Button { showInvite = true } label: {
                 Image(systemName: "plus")
                     .font(.system(size: 16, weight: .bold))
@@ -175,14 +191,10 @@ struct LiveStageView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Invite people to the voice chat")
-        }
-        .padding(.horizontal, 10)
-        .frame(height: 52)
-        .background(.black.opacity(0.3), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private func stripAvatar(_ member: LiveMember) -> some View {
-        Button { person = member } label: {
+        Button { onPerson(member) } label: {
             LiveSeat(member: member, call: call, size: 34, label: .none)
         }
         .buttonStyle(.plain)
@@ -195,18 +207,24 @@ struct LiveStageView: View {
             ForEach(0..<Self.seatCount, id: \.self) { index in
                 if index < seated.count {
                     let member = seated[index]
-                    Button { person = member } label: {
-                        LiveSeat(member: member, call: call, size: 60, label: .name)
+                    Button { onPerson(member) } label: {
+                        LiveSeat(member: member, call: call, size: Self.seatSize, label: .name)
                     }
                     .buttonStyle(.plain)
-                    .frame(height: 86)
+                    .frame(height: Self.seatHeight, alignment: .top)
                 } else {
                     Button { takeSeat() } label: {
-                        Image(systemName: "person.fill")
-                            .font(.system(size: 36))
-                            .foregroundStyle(.white.opacity(0.2))
-                            .frame(width: 60, height: 60)
-                            .frame(height: 86, alignment: .top)
+                        // The same circle a seated person's avatar fills, so the grid lines up.
+                        Circle()
+                            .fill(.white.opacity(0.08))
+                            .overlay(Circle().strokeBorder(.white.opacity(0.14), lineWidth: 1))
+                            .overlay {
+                                Image(systemName: "person.fill")
+                                    .font(.system(size: 26))
+                                    .foregroundStyle(.white.opacity(0.28))
+                            }
+                            .frame(width: Self.seatSize, height: Self.seatSize)
+                            .frame(maxWidth: .infinity, maxHeight: Self.seatHeight, alignment: .top)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -217,11 +235,18 @@ struct LiveStageView: View {
         }
     }
 
+    /// An empty seat: listeners step up (or ask); people not in it yet join, on stage if the chat
+    /// lets them. Only members can take a seat; anyone else is told to join the chat first.
     private func takeSeat() {
+        guard let thread = room.thread ?? thread else { return }
+        guard thread.isMember else {
+            live.notice = "Join the chat to take a seat. You can listen without joining: tap JOIN in the message bar."
+            return
+        }
         if let call {
             guard call.role == .listener else { return }
             Task { await call.goOnStage() }
-        } else if let thread = room.thread ?? thread, thread.isMember {
+        } else {
             Task { await live.enter(thread, starting: false) }
         }
     }
@@ -305,15 +330,3 @@ struct LiveDot: View {
     }
 }
 
-/// Amino's teal "LIVE" tag before the chat title.
-struct LiveBadge: View {
-    var body: some View {
-        Text("LIVE")
-            .font(.system(size: 11, weight: .black))
-            .foregroundStyle(Color(hex: "#0E3B30"))
-            .padding(.horizontal, 5)
-            .padding(.vertical, 2)
-            .background(Theme.accent, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-            .accessibilityLabel("Live")
-    }
-}

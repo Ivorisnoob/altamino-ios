@@ -78,6 +78,10 @@ public final class LiveCenter {
         notice = nil
         let fresh = LiveCall(session: session, thread: thread, kind: kind)
         fresh.isChatOnScreen = chatsOnScreen.contains(thread.threadId)
+        fresh.onNotice = { [weak self, weak fresh] message in
+            guard let self, let fresh, self.call === fresh else { return }
+            self.notice = message
+        }
         fresh.onEnded = { [weak self, weak fresh] reason in
             guard let self, let fresh, self.call === fresh else { return }
             self.call = nil

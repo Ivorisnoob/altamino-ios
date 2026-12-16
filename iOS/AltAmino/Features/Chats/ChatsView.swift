@@ -243,8 +243,10 @@ struct RowPressStyle: ButtonStyle {
     }
 }
 
-/// A chat in a list: picture, title, last message, time, unread dot.
+/// A chat in a list: picture, title (with a LIVE tag while a voice chat or the like runs),
+/// last message, time, unread dot.
 struct ChatRow: View {
+    @Environment(AminoSession.self) private var session
     let thread: ChatThread
     let me: String?
     var community: Community?
@@ -282,7 +284,10 @@ struct ChatRow: View {
             .frame(width: 58)
 
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if session.lives.kind(of: thread) != .none {
+                        LiveBadge().alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
+                    }
                     Text(thread.displayTitle(me: me))
                         .font(.system(size: 16, weight: .bold))
                         .lineLimit(1)

@@ -159,6 +159,7 @@ public final class AminoSession {
             }
         }
         if case .live(let live) = event { lives.apply(live) }
+        if case .message(let message) = event { lives.note(message) }
         bus.publish(.realtime(event))
     }
 }

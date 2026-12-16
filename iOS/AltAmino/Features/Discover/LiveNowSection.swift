@@ -39,13 +39,7 @@ private struct LiveNowCard: View {
                     HStack(spacing: 4) {
                         Avatar(user: thread.host, size: 24)
                             .overlay(Circle().strokeBorder(.white, lineWidth: 1.5))
-                        Label("Live", systemImage: symbol(thread.liveKind))
-                            .labelStyle(TightLabelStyle())
-                            .font(.system(size: 11, weight: .heavy))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 6)
-                            .frame(height: 20)
-                            .background(Color(hex: "#1FAE8C"), in: Capsule())
+                        LiveChip(kind: thread.liveKind)
                     }
                     .padding(6)
                 }
@@ -82,14 +76,5 @@ private struct LiveNowCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(thread.title ?? "Chat"), live\(chat.community.map { " in \($0.name)" } ?? ""), \(thread.membersCount) members")
-    }
-
-    private func symbol(_ kind: LiveKind) -> String {
-        switch kind {
-        case .video: "video.fill"
-        case .screening: "play.rectangle.fill"
-        case .avatar: "person.wave.2.fill"
-        default: "waveform"
-        }
     }
 }

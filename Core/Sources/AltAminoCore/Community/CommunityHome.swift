@@ -127,6 +127,7 @@ public final class PublicChatList {
         state = .loading
         do {
             let page = try await session.client.publicChats(ndcId: ndcId, order: self.order, size: Self.pageSize)
+            session.lives.note(page)
             threads = page
             hasMore = page.count == Self.pageSize
             state = .loaded
@@ -140,6 +141,7 @@ public final class PublicChatList {
         state = .loading
         do {
             let page = try await session.client.publicChats(ndcId: ndcId, order: order, start: threads.count, size: Self.pageSize)
+            session.lives.note(page)
             let known = Set(threads.map(\.id))
             threads += page.filter { !known.contains($0.id) }
             hasMore = page.count == Self.pageSize

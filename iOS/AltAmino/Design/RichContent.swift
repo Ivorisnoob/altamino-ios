@@ -89,10 +89,26 @@ struct RichContent: View {
         return out
     }
 
-    /// The key of a line that is only "[IMG=key]".
-    private static func imageKey(_ line: String) -> String? {
-        let trimmed = line.trimmingCharacters(in: .whitespaces)
-        guard trimmed.count > 6, trimmed.uppercased().hasPrefix("[IMG="), trimmed.hasSuffix("]") else { return nil }
-        return String(trimmed.dropFirst(5).dropLast())
+    /// The key of a line that is only a picture: "[IMG=key]", optionally after Amino's line
+    /// markers ("[C][IMG=key]", "[Cb][IMG=key]"), with blank or invisible characters around it.
+    static func imageKey(_ line: String) -> String? {
+        guard line.contains("[") else { return nil }
+        var rest = Substring(line).trimmingPrefix { isBlank($0) }
+        while rest.last.map(isBlank) == true { rest = rest.dropLast() }
+        // Line markers: letters from BCIUS (any case) in brackets, before the picture.
+        while rest.hasPrefix("["), let close = rest.firstIndex(of: "]") {
+            let inside = rest[rest.index(after: rest.startIndex)..<close]
+            guard !inside.isEmpty, inside.allSatisfy({ "BCIUSbcius".contains($0) }) else { break }
+            rest = rest[rest.index(after: close)...].trimmingPrefix { isBlank($0) }
+        }
+        guard rest.count > 6, rest.prefix(5).uppercased() == "[IMG=", rest.hasSuffix("]") else { return nil }
+        let key = rest.dropFirst(5).dropLast()
+        return key.isEmpty || key.contains("]") || key.contains("[") ? nil : String(key)
+    }
+
+    /// Spaces and characters that draw nothing (Amino bios pad lines with Hangul fillers and
+    /// zero-width characters).
+    private static func isBlank(_ c: Character) -> Bool {
+        c.unicodeScalars.allSatisfy { $0.properties.isWhitespace || $0.properties.isDefaultIgnorableCodePoint }
     }
 }

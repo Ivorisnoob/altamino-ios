@@ -108,17 +108,21 @@ public final class ChatRoom {
             DebugLog.log("chat", "load failed x\(ndcId) \(threadId.prefix(8)): \(error)")
             state = .failed(.wrap(error))
         }
-        if let details = await details { thread = details }
+        if let details = await details {
+            thread = details
+            session.lives.note(CollectionOfOne(details))
+        }
         if let mine = await mine { myProfile = mine }
     }
 
     // MARK: - Live session
 
     /// Enters the chat on the websocket so its live session (if any) is reported, or leaves it.
-    /// Leaving would also take you out of the chat's live session, so that stays entered while
-    /// you're in it.
+    /// Anyone can follow a chat's live session, members or not: public chats can be listened to
+    /// before joining them. Leaving would also take you out of the chat's live session, so that
+    /// stays entered while you're in it.
     private func followLive(_ follow: Bool) {
-        guard thread?.isMember != false else { return }
+        session.lives.follow(follow, threadId: threadId)
         Task {
             if follow {
                 await session.realtime.enterThread(ndcId: ndcId, threadId: threadId)

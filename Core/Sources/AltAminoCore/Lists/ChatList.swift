@@ -33,6 +33,7 @@ public final class ChatList {
         }
         do {
             let page = try await session.client.joinedChats(ndcId: ndcId, start: 0, size: Self.pageSize)
+            session.lives.note(page)
             threads = page
             canLoadMore = page.count == Self.pageSize
             state = .loaded
@@ -49,6 +50,7 @@ public final class ChatList {
         defer { isLoadingMore = false }
         do {
             let page = try await session.client.joinedChats(ndcId: ndcId, start: threads.count, size: Self.pageSize)
+            session.lives.note(page)
             let known = Set(threads.map(\.threadId))
             threads.append(contentsOf: page.filter { !known.contains($0.threadId) })
             canLoadMore = page.count == Self.pageSize
@@ -67,6 +69,7 @@ public final class ChatList {
             threads[index].lastReadTime = date
         case .threadChanged(let thread):
             guard thread.ndcId == ndcId else { return }
+            session.lives.note(CollectionOfOne(thread))
             if let index = threads.firstIndex(where: { $0.threadId == thread.threadId }) {
                 threads[index] = thread
             } else if thread.isMember {
@@ -110,6 +113,7 @@ public final class ChatList {
         Task {
             defer { fetchingThreads.remove(threadId) }
             guard let thread = try? await session.client.chat(ndcId: ndcId, threadId: threadId), thread.isMember else { return }
+            session.lives.note(CollectionOfOne(thread))
             threads.removeAll { $0.threadId == threadId }
             threads.insert(thread, at: 0)
         }

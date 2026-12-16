@@ -6,14 +6,20 @@ import SwiftUI
 /// and bio, then Start Chat and Profile. Below that, what you can do with them in the voice chat:
 /// hosts invite listeners to speak, move speakers off stage and remove people from the chat; you
 /// can quit the stage or leave. Your own volume for them sits in the middle (an AltAmino extra).
+///
+/// It pops up from the bottom over the dimmed chat (`LiveMemberCardHost`), not as a system sheet:
+/// a sheet adds its own glass panel around the card and clips the avatar.
 struct LiveMemberCard: View {
     @Environment(AminoSession.self) private var session
     @Environment(LiveCenter.self) private var live
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.navigator) private var navigator
 
     let room: ChatRoom
     let member: LiveMember
+    let onClose: () -> Void
+
+    /// The avatar's size; it sits half over the card's top edge.
+    private static let avatarSize: CGFloat = 88
 
     @State private var model: ProfileModel?
     @State private var reporting = false
@@ -36,45 +42,40 @@ struct LiveMemberCard: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                header
-                    .padding(.top, 52)
-                    .padding(.horizontal, 20)
-                if isMe {
-                    myActions
-                } else {
-                    theirActions
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .background(alignment: .top) {
-                Color(.systemBackground)
-                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: 22, topTrailingRadius: 22, style: .continuous))
-                    .padding(.top, 44)
-                    .ignoresSafeArea(edges: .bottom)
-            }
-            .overlay(alignment: .top) { avatar }
-            .overlay(alignment: .topLeading) {
-                if !isMe {
-                    Button { reporting = true } label: {
-                        Image(systemName: "flag.fill")
-                            .font(.system(size: 16))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 44, height: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.top, 48)
-                    .padding(.leading, 8)
-                    .accessibilityLabel("Report \(profile.nickname)")
-                }
+        let half = Self.avatarSize / 2
+        VStack(spacing: 0) {
+            header
+                .padding(.top, half + 12) // clear of the avatar hanging into the card
+                .padding(.horizontal, 20)
+            if isMe {
+                myActions
+            } else {
+                theirActions
             }
         }
-        .scrollBounceBehavior(.basedOnSize)
+        .frame(maxWidth: .infinity)
+        .background {
+            UnevenRoundedRectangle(topLeadingRadius: 22, topTrailingRadius: 22, style: .continuous)
+                .fill(Color(.systemBackground))
+                .ignoresSafeArea(edges: .bottom)
+        }
+        .overlay(alignment: .top) { avatar.offset(y: -half) }
+        .overlay(alignment: .topLeading) {
+            if !isMe {
+                Button { reporting = true } label: {
+                    Image(systemName: "flag.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 4)
+                .padding(.leading, 8)
+                .accessibilityLabel("Report \(profile.nickname)")
+            }
+        }
+        .padding(.top, half) // room for the avatar above the card
         .environment(\.colorScheme, .light)
-        .presentationDetents([.medium, .large])
-        .presentationBackground(.clear)
-        .presentationDragIndicator(.hidden)
         .task {
             if model == nil {
                 let fresh = ProfileModel(session: session, uid: member.uid, ndcId: room.ndcId, preview: member.profile)
@@ -103,7 +104,7 @@ struct LiveMemberCard: View {
     // MARK: - Top
 
     private var avatar: some View {
-        Avatar(user: profile, size: 88)
+        Avatar(user: profile, size: Self.avatarSize)
             .overlay(Circle().strokeBorder(.white, lineWidth: 3).padding(-2))
             .overlay(alignment: .bottomTrailing) {
                 if profile.isOnline {
@@ -185,20 +186,20 @@ struct LiveMemberCard: View {
             if isOrganizer && current.role == .listener {
                 row("Invite to Speak", symbol: "mic.fill", style: .green) {
                     Task { await call.approve(member.uid) }
-                    dismiss()
+                    onClose()
                 }
             }
             if isOrganizer && current.role == .speaker {
                 row("Move to Listeners", symbol: "arrow.down.circle.fill", style: .plain) {
                     Task { await call.moveToListeners(member.uid) }
-                    dismiss()
+                    onClose()
                 }
             }
         }
         if canRemove {
             row("Remove from chat", symbol: nil, style: .red) { confirmRemove = true }
         }
-        Spacer(minLength: 20)
+        Color.clear.frame(height: 12)
     }
 
     @ViewBuilder private var myActions: some View {
@@ -206,18 +207,18 @@ struct LiveMemberCard: View {
             if call.role == .speaker {
                 row("Quit as Voice Participant", symbol: nil, style: .plain) {
                     Task { await call.leaveStage() }
-                    dismiss()
+                    onClose()
                 }
             }
             row("Leave Voice Chat", symbol: nil, style: .plain) {
                 Task { await live.leave() }
-                dismiss()
+                onClose()
             }
         }
         if room.thread?.isMember == true {
             row("Leave Chatroom", symbol: nil, style: .red) { confirmLeaveChat = true }
         }
-        Spacer(minLength: 20)
+        Color.clear.frame(height: 12)
     }
 
     private enum RowStyle { case plain, green, red }
@@ -267,7 +268,7 @@ struct LiveMemberCard: View {
     // MARK: - Doing things
 
     private func openProfile() {
-        dismiss()
+        onClose()
         navigator.push(ProfileRoute(uid: member.uid, ndcId: room.ndcId, preview: profile))
     }
 
@@ -278,7 +279,7 @@ struct LiveMemberCard: View {
             let thread = await model.privateChat()
             isStartingChat = false
             guard let thread else { return }
-            dismiss()
+            onClose()
             navigator.push(ChatRoute(thread))
         }
     }
@@ -287,7 +288,7 @@ struct LiveMemberCard: View {
         Task {
             do {
                 try await room.remove(member.uid, allowRejoin: allowRejoin)
-                dismiss()
+                onClose()
             } catch {
                 live.notice = AminoError.wrap(error).message
             }
@@ -298,8 +299,52 @@ struct LiveMemberCard: View {
         Task {
             if live.isIn(threadId: room.threadId) { await live.leave() }
             let left = await ChatSettings(session: session, room: room).leave()
-            dismiss()
+            onClose()
             if left { navigator.pop() }
         }
+    }
+}
+
+/// Shows `LiveMemberCard` over the whole chat: the chat dims, the card rises from the bottom, and
+/// tapping outside or dragging the card down puts it away.
+struct LiveMemberCardHost: View {
+    let room: ChatRoom
+    @Binding var member: LiveMember?
+    @GestureState private var drag: CGFloat = 0
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            if member != nil {
+                Color(white: 0, opacity: 0.45)
+                    .ignoresSafeArea()
+                    .onTapGesture(perform: close)
+                    .transition(.opacity)
+                    .accessibilityElement()
+                    .accessibilityLabel("Close")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { close() }
+            }
+            if let member {
+                LiveMemberCard(room: room, member: member, onClose: close)
+                    .id(member.uid)
+                    .offset(y: max(0, drag))
+                    .gesture(
+                        DragGesture(minimumDistance: 12)
+                            .updating($drag) { value, state, _ in state = value.translation.height }
+                            .onEnded { value in
+                                if value.translation.height > 90 || value.predictedEndTranslation.height > 240 { close() }
+                            }
+                    )
+                    .transition(.move(edge: .bottom))
+                    .accessibilityAddTraits(.isModal)
+            }
+        }
+        .ignoresSafeArea(.keyboard)
+        .animation(.snappy(duration: 0.32), value: member?.uid)
+        .animation(.interactiveSpring, value: drag)
+    }
+
+    private func close() {
+        member = nil
     }
 }

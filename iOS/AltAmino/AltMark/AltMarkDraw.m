@@ -6,6 +6,68 @@ NSString *const AAFxAttributeName = @"AAFx";
 NSString *const AATapAttributeName = @"AATap";
 NSString *const AARunAttributeName = @"AARun";
 
+#pragma mark - invisible characters
+
+// Unicode's Default_Ignorable_Code_Point (DerivedCoreProperties.txt), except variation selectors
+// FE00-FE0F, which belong to the emoji and CJK clusters they follow.
+static BOOL AAIsDefaultIgnorable(UTF32Char c) {
+  if (c < 0x00AD) return NO;
+  return c == 0x00AD || c == 0x034F || c == 0x061C || c == 0x115F || c == 0x1160 ||
+         c == 0x17B4 || c == 0x17B5 || (c >= 0x180B && c <= 0x180F) ||
+         (c >= 0x200B && c <= 0x200F) || (c >= 0x202A && c <= 0x202E) || (c >= 0x2060 && c <= 0x206F) ||
+         c == 0x3164 || c == 0xFEFF || c == 0xFFA0 || (c >= 0xFFF0 && c <= 0xFFF8) ||
+         (c >= 0x1BCA0 && c <= 0x1BCA3) || (c >= 0x1D173 && c <= 0x1D17A) || (c >= 0xE0000 && c <= 0xE0FFF);
+}
+
+@interface AAInvisibles : NSObject <NSLayoutManagerDelegate>
+@end
+
+@implementation AAInvisibles
+- (NSUInteger)layoutManager:(NSLayoutManager *)layoutManager
+       shouldGenerateGlyphs:(const CGGlyph *)glyphs
+                 properties:(const NSGlyphProperty *)props
+           characterIndexes:(const NSUInteger *)charIndexes
+                       font:(UIFont *)font
+              forGlyphRange:(NSRange)glyphRange {
+  // Emoji sequences (flags with tag characters, ZWJ families) are drawn whole by the emoji font.
+  if ([font.fontName rangeOfString:@"AppleColorEmoji"].location != NSNotFound) return 0;
+  NSString *s = layoutManager.textStorage.string;
+  NSUInteger n = glyphRange.length, len = s.length;
+  NSGlyphProperty *fixed = NULL;
+  for (NSUInteger i = 0; i < n; i++) {
+    if (props[i] & NSGlyphPropertyNull) continue;
+    NSUInteger ci = charIndexes[i];
+    if (ci >= len) continue;
+    unichar u = [s characterAtIndex:ci];
+    UTF32Char cp = u;
+    if (CFStringIsSurrogateHighCharacter(u) && ci + 1 < len) {
+      unichar low = [s characterAtIndex:ci + 1];
+      if (CFStringIsSurrogateLowCharacter(low)) cp = CFStringGetLongCharacterForSurrogatePair(u, low);
+    } else if (CFStringIsSurrogateLowCharacter(u) && ci > 0) {
+      unichar high = [s characterAtIndex:ci - 1];
+      if (CFStringIsSurrogateHighCharacter(high)) cp = CFStringGetLongCharacterForSurrogatePair(high, u);
+    }
+    if (!AAIsDefaultIgnorable(cp)) continue;
+    if (!fixed) {
+      fixed = malloc(sizeof(NSGlyphProperty) * n);
+      memcpy(fixed, props, sizeof(NSGlyphProperty) * n);
+    }
+    fixed[i] = NSGlyphPropertyNull;
+  }
+  if (!fixed) return 0; // nothing to hide: TextKit keeps its own glyphs
+  [layoutManager setGlyphs:glyphs properties:fixed characterIndexes:charIndexes font:font forGlyphRange:glyphRange];
+  free(fixed);
+  return n;
+}
+@end
+
+id<NSLayoutManagerDelegate> AAInvisiblesHider(void) {
+  static AAInvisibles *shared;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{ shared = [AAInvisibles new]; });
+  return shared;
+}
+
 #pragma mark - helpers
 
 static UIFont *AAFontOf(NSAttributedString *s) {

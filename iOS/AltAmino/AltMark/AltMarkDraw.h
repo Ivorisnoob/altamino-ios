@@ -18,6 +18,11 @@ NSAttributedString *AARunAttachment(NSAttributedString *run, NSDictionary *fx);
 
 // Lets a text view draw the effects above and handle taps on them. Safe to call repeatedly.
 void AAFxInstall(UITextView *textView);
+// TextKit 1 draws some invisible characters as real glyphs where Core Text (UILabel, SwiftUI
+// Text) hides them: Hangul fillers become dashed "HC F" boxes, tag characters LastResort boxes.
+// As a layout manager's delegate, this hides Unicode's default-ignorable characters the way Core
+// Text does, so text looks the same in either engine. The text itself is left alone. Shared.
+id<NSLayoutManagerDelegate> AAInvisiblesHider(void);
 // A short message near the bottom of from's window.
 void AAToast(UIView *from, NSString *text);
 // YES if the string has anything AAFxInstall is needed for.

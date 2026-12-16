@@ -3,7 +3,8 @@ import AltAminoLive
 import SwiftUI
 
 /// Amino's voice chat buttons in the message bar: "•••", then a teal Join before you're in, or
-/// your mic and the red hang-up once you are. Listeners get a raised hand instead of the mic.
+/// your mic and the red hang-up once you are. Listeners get a raised hand instead of the mic
+/// (members only: people who haven't joined a public chat can listen but not speak).
 struct LiveBarControls: View {
     @Environment(AminoSession.self) private var session
     @Environment(LiveCenter.self) private var live
@@ -26,7 +27,7 @@ struct LiveBarControls: View {
             if let call {
                 if call.role == .speaker {
                     micButton(call)
-                } else if call.role == .listener {
+                } else if call.role == .listener, call.canTakeStage {
                     handButton(call)
                 }
                 hangUp(call)

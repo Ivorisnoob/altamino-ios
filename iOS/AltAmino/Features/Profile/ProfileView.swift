@@ -361,11 +361,8 @@ private struct ProfileContent: View {
                 }
                 if !bio.isEmpty {
                     Collapsible(limit: 220) {
-                        if AABlocksHasMarkup(bio) {
-                            RichContent(raw: bio, size: 15)
-                        } else {
-                            MarkText(raw: bio, size: 15, selectable: true)
-                        }
+                        // Bios place pictures from the profile's gallery with [IMG=key].
+                        RichContent(raw: bio, media: profile?.media ?? [], size: 15)
                     }
                 }
             }

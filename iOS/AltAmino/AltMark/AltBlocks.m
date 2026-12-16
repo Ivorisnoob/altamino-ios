@@ -1,5 +1,6 @@
 #import "AltBlocks.h"
 #import "AltMark.h"
+#import "AltMarkDraw.h"
 #import <CoreText/CoreText.h>
 #import <os/lock.h>
 #include <xlocale.h>
@@ -679,6 +680,7 @@ static AABText *AABLay(AABCtx *c, NSAttributedString *s, CGFloat width, UIFont *
   Class lmClass = NSClassFromString(@"AAFxLayoutManager") ?: NSLayoutManager.class;
   t->lm = [lmClass new];
   t->lm.usesFontLeading = YES;
+  t->lm.delegate = AAInvisiblesHider();
   t->tc = [[NSTextContainer alloc] initWithSize:CGSizeMake(t->w, CGFLOAT_MAX)];
   t->tc.lineFragmentPadding = 0;
   [t->lm addTextContainer:t->tc];

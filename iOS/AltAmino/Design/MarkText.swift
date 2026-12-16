@@ -124,6 +124,7 @@ struct MarkTextView: UIViewRepresentable {
         view.clipsToBounds = false // glows and shadows reach past the glyphs
         view.linkTextAttributes = [:] // AltMark colours links itself
         view.delegate = context.coordinator
+        view.layoutManager.delegate = AAInvisiblesHider() // invisible characters stay invisible
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped(_:)))
         tap.cancelsTouchesInView = false

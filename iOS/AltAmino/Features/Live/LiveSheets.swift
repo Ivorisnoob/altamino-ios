@@ -101,7 +101,8 @@ private struct VolumeRow: View {
 struct LiveListenersSheet: View {
     @Environment(AminoSession.self) private var session
     let room: ChatRoom
-    @State private var person: LiveMember?
+    /// Opens someone's card (this sheet closes first).
+    let onPerson: (LiveMember) -> Void
 
     var body: some View {
         let status = room.live
@@ -121,14 +122,13 @@ struct LiveListenersSheet: View {
             .navigationTitle("In the voice chat")
             .navigationBarTitleDisplayMode(.inline)
         }
-        .sheet(item: $person) { LiveMemberCard(room: room, member: $0) }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(.thinMaterial)
     }
 
     private func row(_ member: LiveMember) -> some View {
-        Button { person = member } label: {
+        Button { onPerson(member) } label: {
             HStack(spacing: 10) {
                 Avatar(user: member.profile, size: 34)
                 NameText(user: member.profile, font: .system(size: 15, weight: .semibold))
