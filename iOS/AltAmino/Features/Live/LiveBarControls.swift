@@ -22,6 +22,8 @@ struct LiveBarControls: View {
         return call
     }
     private var isOrganizer: Bool { room.thread?.isOrganizer(session.uid) ?? false }
+    /// Getting into this chat's voice chat (not another one's).
+    private var isJoiningHere: Bool { live.isJoining && (live.call == nil || live.call?.threadId == room.threadId) }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -105,8 +107,8 @@ struct LiveBarControls: View {
             Task { await live.enter(thread, starting: false) }
         } label: {
             HStack(spacing: 5) {
-                if live.isJoining {
-                    ProgressView().controlSize(.small).tint(.white)
+                if isJoiningHere {
+                    LiveWaveBars(height: 13)
                 } else {
                     Image(systemName: "phone.fill").font(.system(size: 13, weight: .bold))
                 }
@@ -119,6 +121,7 @@ struct LiveBarControls: View {
         }
         .buttonStyle(PressableStyle())
         .disabled(live.isJoining || room.thread == nil)
+        .animation(.snappy, value: isJoiningHere)
         .accessibilityLabel("Join the voice chat")
     }
 
@@ -156,7 +159,7 @@ struct LiveBarControls: View {
         } label: {
             HStack(spacing: 5) {
                 if connecting {
-                    ProgressView().controlSize(.small).tint(.white)
+                    LiveWaveBars(height: 13)
                 } else {
                     Image(systemName: asking ? "hand.raised.fill" : "mic.fill").font(.system(size: 13, weight: .bold))
                 }

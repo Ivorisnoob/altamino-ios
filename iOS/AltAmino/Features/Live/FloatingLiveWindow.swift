@@ -55,8 +55,8 @@ struct FloatingLiveWindow: View {
                 }
                 .frame(maxHeight: .infinity)
                 HStack(spacing: 4) {
-                    if call.phase == .reconnecting {
-                        ProgressView().controlSize(.mini).tint(.orange)
+                    if call.phase == .reconnecting || call.phase == .connecting {
+                        LiveWaveBars(color: call.phase == .reconnecting ? .orange : Theme.accent, height: 10, barCount: 3)
                     } else {
                         LiveDot()
                     }

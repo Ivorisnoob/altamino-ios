@@ -18,7 +18,7 @@ struct GoLivePill: View {
                     HStack(spacing: 6) {
                         Text("GO LIVE").font(.system(size: 14, weight: .heavy))
                         if live.isJoining {
-                            ProgressView().controlSize(.mini).tint(.white)
+                            LiveWaveBars(height: 11, barCount: 3)
                         } else {
                             Image(systemName: "play.fill").font(.system(size: 10, weight: .black))
                         }

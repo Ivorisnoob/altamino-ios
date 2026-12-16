@@ -364,7 +364,8 @@ private struct ChatContent: View {
                            isLive: isLive,
                            onBack: { dismiss() },
                            onSearch: canSearch ? { startSearch() } : nil,
-                           onSettings: hasThread ? { openSettings() } : nil)
+                           onSettings: hasThread ? { openSettings() } : nil,
+                           onClose: { dismiss() })
                 if isLive {
                     // Amino's stage: host, everyone in the voice chat, and the seats. The seats
                     // fold away while you type so the keyboard leaves room for the messages.
@@ -378,6 +379,11 @@ private struct ChatContent: View {
             // GO LIVE hangs under the title, over the messages, like Amino's.
             .overlay(alignment: .bottomLeading) {
                 GoLivePill(room: room, thread: thread)
+                    .alignmentGuide(.bottom) { $0[.top] }
+            }
+            // So does the voice chat's connecting status.
+            .overlay(alignment: .bottom) {
+                LiveConnectionPill(threadId: room.threadId)
                     .alignmentGuide(.bottom) { $0[.top] }
             }
             .animation(.snappy, value: isLive)
@@ -464,13 +470,15 @@ struct JoinChatBar: View {
     }
 }
 
-/// Amino's chat header: back, the chat's name (and member count), on frosted glass.
+/// Amino's chat header: back, the chat's name (and member count), search and settings, and the
+/// ✕ in the top right corner that closes the chat, where Amino users' thumbs expect it.
 struct ChatHeader: View {
     let title: String
     var isLive = false
     let onBack: () -> Void
     var onSearch: (() -> Void)?
     var onSettings: (() -> Void)?
+    var onClose: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 4) {
@@ -511,6 +519,16 @@ struct ChatHeader: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Chat settings")
+            }
+            if let onClose {
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 19, weight: .bold))
+                        .frame(width: 40, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close chat")
             }
         }
         .foregroundStyle(.white)
