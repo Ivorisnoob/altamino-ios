@@ -357,7 +357,11 @@ private struct ProfileContent: View {
                         .foregroundStyle(Theme.secondaryText)
                 }
                 if !bio.isEmpty {
-                    MarkText(raw: bio, size: 15, selectable: true, lineLimit: 8)
+                    if AABlocksHasMarkup(bio) {
+                        RichContent(raw: bio, size: 15)
+                    } else {
+                        MarkText(raw: bio, size: 15, selectable: true, lineLimit: 8)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

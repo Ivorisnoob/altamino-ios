@@ -208,54 +208,19 @@ struct PostBody: View {
     let post: Post
     let onImage: (URL) -> Void
 
-    /// Runs of text, with the pictures that [IMG=key] lines place between them.
-    private enum Piece { case text(String), image(String) }
-
-    private static func pieces(_ content: String) -> [Piece] {
-        var out: [Piece] = []
-        var run: [String] = []
-        for line in content.components(separatedBy: "\n") {
-            if let key = imageKey(line) {
-                if !run.isEmpty { out.append(.text(run.joined(separator: "\n"))); run = [] }
-                out.append(.image(key))
-            } else {
-                run.append(line)
-            }
-        }
-        if !run.isEmpty { out.append(.text(run.joined(separator: "\n"))) }
-        return out
-    }
-
-    /// The key of a line that is only "[IMG=key]".
-    private static func imageKey(_ line: String) -> String? {
-        let trimmed = line.trimmingCharacters(in: .whitespaces)
-        guard trimmed.count > 6, trimmed.uppercased().hasPrefix("[IMG="), trimmed.hasSuffix("]") else { return nil }
-        return String(trimmed.dropFirst(5).dropLast())
-    }
-
     var body: some View {
-        let pieces = Self.pieces(post.content)
-        let byKey = Dictionary(post.media.compactMap { item in item.key.map { ($0, item) } }, uniquingKeysWith: { a, _ in a })
-        let placed = Set(pieces.compactMap { if case .image(let key) = $0 { key } else { nil } })
+        let placed = RichContent.placedImageKeys(post.content)
         VStack(alignment: .leading, spacing: 4) {
-            ForEach(Array(pieces.enumerated()), id: \.offset) { _, piece in
-                switch piece {
-                case .image(let key):
-                    if let url = byKey[key]?.url { picture(url) }
-                case .text(let text):
-                    MarkText(raw: text, size: 16, selectable: true)
+            RichContent(raw: post.content, media: post.media, onImage: onImage)
+            // Pictures the text doesn't place, under it.
+            ForEach(post.media.filter { $0.isImage && !placed.contains($0.key ?? "-") && $0.url != post.cover }, id: \.self) { item in
+                if let url = item.url {
+                    AspectImage(url: url)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .padding(.vertical, 4)
+                        .onTapGesture { onImage(url) }
                 }
             }
-            ForEach(post.media.filter { $0.isImage && !placed.contains($0.key ?? "-") && $0.url != post.cover }, id: \.self) { item in
-                if let url = item.url { picture(url) }
-            }
         }
-    }
-
-    private func picture(_ url: URL) -> some View {
-        AspectImage(url: url)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .padding(.vertical, 4)
-            .onTapGesture { onImage(url) }
     }
 }
