@@ -17,11 +17,14 @@ public final class LiveCenter {
     /// Chats on screen right now. The floating window hides while the call's chat is one of them.
     public private(set) var chatsOnScreen: Set<String> = []
 
-    /// The call's chat is off screen: show the floating window.
+    /// The call's chat is off screen: show the floating window. Listeners leave with the chat,
+    /// so only someone on stage gets one.
     public var showsFloatingWindow: Bool {
-        guard let call, !call.isEnded else { return false }
+        guard let call, !call.isEnded, call.role == .speaker else { return false }
         return !chatsOnScreen.contains(call.threadId)
     }
+    /// Chats where the user chose Stop Listening; opening the chat again starts over.
+    @ObservationIgnored private var stoppedListening: Set<String> = []
 
     @ObservationIgnored private let session: AminoSession
 
@@ -37,8 +40,36 @@ public final class LiveCenter {
     /// Joins the chat's running session: on stage when the chat lets anyone speak, else as a
     /// listener who can ask to speak.
     public func join(_ thread: ChatThread) async throws {
+        if let call, call.threadId == thread.threadId, !call.isEnded {
+            await call.goOnStage()
+            return
+        }
         let kind = session.lives.status(threadId: thread.threadId).kind
         try await begin(thread, kind: kind == .none ? .voice : kind, start: false)
+    }
+
+    /// Opening a chat with a live session puts you in its audience, as in Amino: you hear it
+    /// without tapping anything, member or not. JOIN then takes you on stage. Nothing happens
+    /// while you're in another chat's session or chose Stop Listening here.
+    public func listen(_ thread: ChatThread) async {
+        let threadId = thread.threadId
+        guard call == nil, !isJoining, chatsOnScreen.contains(threadId), !stoppedListening.contains(threadId),
+              session.lives.status(threadId: threadId).isLive else { return }
+        isJoining = true
+        defer { isJoining = false }
+        do {
+            try await begin(thread, kind: session.lives.status(threadId: threadId).kind, start: false, asListener: true)
+        } catch {
+            // Not worth an alert: the bar's JOIN is still there to try again.
+            DebugLog.log("live", "couldn't listen in \(threadId.prefix(8)): \(error)")
+        }
+    }
+
+    /// Stops playing the chat's voice chat while you stay in the chat.
+    public func stopListening() async {
+        guard let call else { return }
+        stoppedListening.insert(call.threadId)
+        await call.leave()
     }
 
     /// Starts or joins, telling the user through `notice` when it fails.
@@ -64,7 +95,11 @@ public final class LiveCenter {
 
     public func chatDisappeared(_ threadId: String) {
         chatsOnScreen.remove(threadId)
-        if call?.threadId == threadId { call?.isChatOnScreen = false }
+        stoppedListening.remove(threadId)
+        guard let call, call.threadId == threadId else { return }
+        call.isChatOnScreen = false
+        // Listening goes with the chat; people on stage keep talking from the floating window.
+        if call.role != .speaker { Task { await call.leave() } }
     }
 
     /// Whether you're in this chat's session.
@@ -72,10 +107,11 @@ public final class LiveCenter {
         call.map { $0.threadId == threadId && !$0.isEnded } ?? false
     }
 
-    private func begin(_ thread: ChatThread, kind: LiveKind, start: Bool) async throws {
+    private func begin(_ thread: ChatThread, kind: LiveKind, start: Bool, asListener: Bool = false) async throws {
         if isIn(threadId: thread.threadId) { return }
         await call?.leave()
         notice = nil
+        stoppedListening.remove(thread.threadId)
         let fresh = LiveCall(session: session, thread: thread, kind: kind)
         fresh.isChatOnScreen = chatsOnScreen.contains(thread.threadId)
         fresh.onNotice = { [weak self, weak fresh] message in
@@ -88,6 +124,6 @@ public final class LiveCenter {
             if let reason { self.notice = reason }
         }
         call = fresh
-        try await fresh.begin(start: start)
+        try await fresh.begin(start: start, asListener: asListener)
     }
 }

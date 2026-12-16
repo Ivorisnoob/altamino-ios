@@ -105,8 +105,8 @@ public final class LiveCall {
 
     /// Starts the session (`start`) or joins the running one. Speakers who join start with the mic
     /// off; whoever starts it starts talking.
-    func begin(start: Bool) async throws {
-        let role: LiveRole = start || canSpeakFreely ? .speaker : .listener
+    func begin(start: Bool, asListener: Bool = false) async throws {
+        let role: LiveRole = start || (canSpeakFreely && !asListener) ? .speaker : .listener
         LiveAudio.isActive = true
         session.lives.joinedThreadId = threadId
         session.keepsConnectionAlive = true
@@ -114,21 +114,31 @@ public final class LiveCall {
         DebugLog.log("live", "\(start ? "start" : "join") x\(ndcId) \(threadId.prefix(8)) as \(role)")
         do {
             await session.realtime.enterThread(ndcId: ndcId, threadId: threadId)
+            try stillWanted()
             if start {
                 try await session.realtime.setLiveKind(kind, ndcId: ndcId, threadId: threadId)
                 session.lives.started(kind, threadId: threadId)
             }
             try await take(role)
+            try stillWanted()
             try await connectMedia()
+            try stillWanted()
             startHeartbeat()
             phase = .live
             if start { await setMic(true) }
         } catch {
+            // Also when left while still connecting (closing the chat while listening starts):
+            // undo whatever got through, so the server doesn't keep a seat for us.
             DebugLog.log("live", "couldn't \(start ? "start" : "join"): \(error)")
             await tearDown(signalling: true)
             finish(nil)
             throw error
         }
+    }
+
+    /// Throws once the call was left, so a join still under way stops there.
+    private func stillWanted() throws {
+        if isEnded { throw CancellationError() }
     }
 
     /// Leaves the session. It keeps going for the others unless you were its last speaker.
@@ -423,6 +433,7 @@ public final class LiveCall {
             DebugLog.log("live", "canPublish \(can)")
             if can { Task { await applyMic() } } else { isMicOn = false }
         case .audioArrived(let identity):
+            DebugLog.log("live", "audio from \(identity) (\(uid(forIdentity: identity).map { String($0.prefix(8)) } ?? "unknown"))")
             if let uid = uid(forIdentity: identity) {
                 media.setVolume(mutedForMe.contains(uid) ? 0 : volume(for: uid), identity: identity)
             }

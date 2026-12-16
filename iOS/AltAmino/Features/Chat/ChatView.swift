@@ -209,6 +209,11 @@ private struct ChatContent: View {
                 }
             }
         }
+        // A live chat plays as soon as it's open: you're in its audience, as in Amino.
+        .task(id: room.live.isLive && room.thread != nil && live.chatsOnScreen.contains(room.threadId)) {
+            guard room.live.isLive, let thread = room.thread else { return }
+            await live.listen(thread)
+        }
         .task {
             if draft.isEmpty, let saved = Drafts.load(chatDraftKey) { draft = saved.text }
             if stickers == nil { stickers = StickerLibrary(session: session, ndcId: room.ndcId) }

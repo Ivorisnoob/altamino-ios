@@ -210,8 +210,8 @@ struct LiveMemberCard: View {
                     onClose()
                 }
             }
-            row("Leave Voice Chat", symbol: nil, style: .plain) {
-                Task { await live.leave() }
+            row("Stop Listening", symbol: nil, style: .plain) {
+                Task { await live.stopListening() }
                 onClose()
             }
         }

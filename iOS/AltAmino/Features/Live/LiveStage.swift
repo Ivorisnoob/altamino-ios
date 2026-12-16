@@ -240,7 +240,7 @@ struct LiveStageView: View {
     private func takeSeat() {
         guard let thread = room.thread ?? thread else { return }
         guard thread.isMember else {
-            live.notice = "Join the chat to take a seat. You can listen without joining: tap JOIN in the message bar."
+            live.notice = "Join the chat to take a seat."
             return
         }
         if let call {

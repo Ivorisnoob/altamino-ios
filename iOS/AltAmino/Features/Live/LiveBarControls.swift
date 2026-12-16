@@ -2,9 +2,10 @@ import AltAminoCore
 import AltAminoLive
 import SwiftUI
 
-/// Amino's voice chat buttons in the message bar: "•••", then a teal Join before you're in, or
-/// your mic and the red hang-up once you are. Listeners get a raised hand instead of the mic
-/// (members only: people who haven't joined a public chat can listen but not speak).
+/// Amino's voice chat buttons in the message bar. Opening a live chat already plays it (you're in
+/// the audience), so the teal JOIN takes you on stage, or asks a host when the chat needs that.
+/// On stage: your mic and the red hang-up, which steps you back down to listening. "•••" has the
+/// rest, including Stop Listening. People who haven't joined a public chat can listen but not speak.
 struct LiveBarControls: View {
     @Environment(AminoSession.self) private var session
     @Environment(LiveCenter.self) private var live
@@ -24,14 +25,13 @@ struct LiveBarControls: View {
     var body: some View {
         HStack(spacing: 6) {
             more
-            if let call {
-                if call.role == .speaker {
-                    micButton(call)
-                } else if call.role == .listener, call.canTakeStage {
-                    handButton(call)
-                }
+            if let call, call.role == .speaker {
+                micButton(call)
                 hangUp(call)
+            } else if let call, call.role == .listener {
+                if call.canTakeStage { stageButton(call) }
             } else {
+                // Not listening (it couldn't connect, or you stopped): JOIN gets you back in.
                 joinButton
             }
         }
@@ -57,6 +57,9 @@ struct LiveBarControls: View {
     private var more: some View {
         Menu {
             if let call {
+                Button { Task { await live.stopListening() } } label: {
+                    Label("Stop Listening", systemImage: "speaker.slash")
+                }
                 Button {
                     call.prefersSpeaker.toggle()
                 } label: {
@@ -137,23 +140,35 @@ struct LiveBarControls: View {
         .accessibilityLabel(call.isMicOn ? "Mute your mic" : "Unmute your mic")
     }
 
-    /// Listeners: step up (when anyone may speak), ask, or take the request back.
-    private func handButton(_ call: LiveCall) -> some View {
-        Button {
+    /// Listeners: Amino's teal JOIN goes on stage when anyone may speak; otherwise it asks a host,
+    /// and tapping it again while waiting takes the request back.
+    private func stageButton(_ call: LiveCall) -> some View {
+        let asking = !call.canSpeakFreely
+        let waiting = call.hasAskedToSpeak
+        let connecting = call.phase == .connecting
+        return Button {
             Task {
                 if call.canSpeakFreely { await call.goOnStage() }
-                else if call.hasAskedToSpeak { await call.withdrawRequest() }
+                else if waiting { await call.withdrawRequest() }
                 else { await call.askToSpeak() }
             }
         } label: {
-            Image(systemName: call.canSpeakFreely ? "mic.badge.plus" : "hand.raised.fill")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(call.hasAskedToSpeak ? Color(hex: "#0E3B30") : .white)
-                .frame(width: 38, height: 38)
-                .background(call.hasAskedToSpeak ? Theme.accent : .white.opacity(0.18), in: Circle())
+            HStack(spacing: 5) {
+                if connecting {
+                    ProgressView().controlSize(.small).tint(.white)
+                } else {
+                    Image(systemName: asking ? "hand.raised.fill" : "mic.fill").font(.system(size: 13, weight: .bold))
+                }
+                Text(waiting ? "ASKED" : asking ? "ASK" : "JOIN").font(.system(size: 14, weight: .heavy))
+            }
+            .foregroundStyle(waiting ? Color(hex: "#0E3B30") : .white)
+            .padding(.horizontal, 12)
+            .frame(height: 36)
+            .background(waiting ? Theme.accent : Color(hex: "#1FAE8C"), in: Capsule())
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(call.canSpeakFreely ? "Go on stage" : call.hasAskedToSpeak ? "Take back your request to speak" : "Ask to speak")
+        .buttonStyle(PressableStyle())
+        .disabled(connecting)
+        .accessibilityLabel(asking ? (waiting ? "Take back your request to speak" : "Ask to speak") : "Join the stage")
     }
 
     private func hangUp(_ call: LiveCall) -> some View {
@@ -165,9 +180,9 @@ struct LiveBarControls: View {
                 .background(Theme.unreadRed, in: Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Leave the voice chat")
-        .confirmationDialog("Leave the voice chat?", isPresented: $confirmLeave, titleVisibility: .visible) {
-            Button("Leave", role: .destructive) { Task { await live.leave() } }
+        .accessibilityLabel("Leave the stage")
+        .confirmationDialog("Leave the stage?", isPresented: $confirmLeave, titleVisibility: .visible) {
+            Button("Leave the Stage", role: .destructive) { Task { await call.leaveStage() } }
             if call.isOrganizer {
                 Button("End for Everyone", role: .destructive) { Task { await call.endForEveryone() } }
             }
