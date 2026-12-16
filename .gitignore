@@ -7,3 +7,5 @@ xcuserdata/
 .swiftpm/
 # reference screenshots (other people's content; never commit)
 ref/
+# working notes (roadmap, screen notes, server issues): kept locally, not published
+docs/
