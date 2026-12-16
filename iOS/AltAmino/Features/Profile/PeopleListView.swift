@@ -39,7 +39,7 @@ struct PeopleListView: View {
                                 if route.ndcId != 0, person.level > 0 { LevelBadge(level: person.level) }
                             }
                             if !person.bio.isEmpty {
-                                Text(person.bio).font(.caption).foregroundStyle(Theme.secondaryText).lineLimit(1)
+                                Text(AltMark.plain(person.bio)).font(.caption).foregroundStyle(Theme.secondaryText).lineLimit(1)
                             }
                         }
                     }

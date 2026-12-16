@@ -239,14 +239,14 @@ struct ChatRow: View {
     }
 
     private var preview: String {
-        guard let last = thread.lastMessage else { return thread.content ?? "" }
+        guard let last = thread.lastMessage else { return AltMark.plain(thread.content ?? "") }
         let body: String
         switch last.mediaType {
         case 100: body = "[Image]"
         case 103: body = "[Video]"
         case 110: body = "[Voice note]"
         case 113: body = "[Sticker]"
-        default: body = last.content ?? ""
+        default: body = AltMark.plain(last.content ?? "")
         }
         if thread.kind != .privateChat, let name = thread.lastMessageAuthorName, last.uid != me {
             return "\(name): \(body)"

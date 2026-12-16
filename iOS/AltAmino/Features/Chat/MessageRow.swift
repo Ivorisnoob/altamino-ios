@@ -60,7 +60,7 @@ struct MessageRow: View {
                 Button(action: onReply) { Label("Reply", systemImage: "arrowshape.turn.up.left") }
             }
             if let text = model.message.content, !text.isEmpty {
-                Button { UIPasteboard.general.string = text } label: { Label("Copy", systemImage: "doc.on.doc") }
+                Button { UIPasteboard.general.string = AltMark.plain(text) } label: { Label("Copy", systemImage: "doc.on.doc") }
             }
             if model.isMine, model.entry.delivery == .sent {
                 Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
@@ -165,7 +165,7 @@ struct MessageRow: View {
                     ReplyQuote(reply: reply, onDark: onDark)
                         .onTapGesture { if let id = reply.messageId { onQuoteTap(id) } }
                 }
-                LinkedText(text: text, color: skin?.textColor ?? (model.isMine ? .white : .black))
+                MarkText(raw: text, color: skin?.textColor ?? (model.isMine ? .white : .black), hugs: true)
             }
         }
     }
@@ -230,7 +230,7 @@ struct ReplyQuote: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text((reply.nickname ?? "Member") + ":")
                     .font(.system(size: 12, weight: .heavy).smallCaps())
-                Text(reply.content?.isEmpty == false ? reply.content! : (reply.mediaURL != nil ? "[Image]" : ""))
+                Text(reply.content?.isEmpty == false ? AltMark.plain(reply.content!) : (reply.mediaURL != nil ? "[Image]" : ""))
                     .font(.system(size: 13))
                     .lineLimit(1)
                     .opacity(0.8)

@@ -86,11 +86,11 @@ struct NotificationRow: View {
                         .offset(x: 4, y: 4)
                 }
             VStack(alignment: .leading, spacing: 3) {
-                (Text(item.who?.nickname ?? "Someone").bold() + Text(" ") + Text(item.summary))
+                (Text(item.who?.nickname ?? "Someone").bold() + Text(" ") + Text(AltMark.plain(item.summary)))
                     .font(.system(size: 15))
                     .lineLimit(2)
                 if let text = item.objectText {
-                    Text(text)
+                    Text(AltMark.plain(text))
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.secondaryText)
                         .lineLimit(2)

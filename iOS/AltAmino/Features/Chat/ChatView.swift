@@ -556,7 +556,7 @@ struct ChatInputBar: View {
                 Text("Replying to \(message.author?.nickname ?? "message")")
                     .font(.caption.weight(.bold))
                     .foregroundStyle(Theme.accent)
-                Text(message.content ?? (message.isVoiceNote ? "Voice note" : message.stickerURL != nil ? "Sticker" : "Photo"))
+                Text(message.content.map(AltMark.plain) ?? (message.isVoiceNote ? "Voice note" : message.stickerURL != nil ? "Sticker" : "Photo"))
                     .font(.caption)
                     .lineLimit(1)
                     .foregroundStyle(.white.opacity(0.7))

@@ -28,7 +28,7 @@ struct PostRow: View {
                     if !title.isEmpty {
                         Text(title).font(.system(size: 17, weight: .heavy)).lineLimit(2)
                     }
-                    let preview = PostMarkup.plain(post.content)
+                    let preview = PostMarkup.plain(AltMark.plain(post.content))
                     if !preview.isEmpty {
                         Text(preview)
                             .font(.system(size: 14))
@@ -203,39 +203,53 @@ private struct PostDetailContent: View {
     }
 }
 
-/// A post's text with its line styles and [IMG] pictures; pictures not placed in the text follow it.
+/// A post's text with AltMark and [IMG] pictures; pictures not placed in the text follow it.
 struct PostBody: View {
     let post: Post
     let onImage: (URL) -> Void
 
+    /// Runs of text, with the pictures that [IMG=key] lines place between them.
+    private enum Piece { case text(String), image(String) }
+
+    private static func pieces(_ content: String) -> [Piece] {
+        var out: [Piece] = []
+        var run: [String] = []
+        for line in content.components(separatedBy: "\n") {
+            if let key = imageKey(line) {
+                if !run.isEmpty { out.append(.text(run.joined(separator: "\n"))); run = [] }
+                out.append(.image(key))
+            } else {
+                run.append(line)
+            }
+        }
+        if !run.isEmpty { out.append(.text(run.joined(separator: "\n"))) }
+        return out
+    }
+
+    /// The key of a line that is only "[IMG=key]".
+    private static func imageKey(_ line: String) -> String? {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard trimmed.count > 6, trimmed.uppercased().hasPrefix("[IMG="), trimmed.hasSuffix("]") else { return nil }
+        return String(trimmed.dropFirst(5).dropLast())
+    }
+
     var body: some View {
-        let lines = PostMarkup.lines(post.content)
+        let pieces = Self.pieces(post.content)
         let byKey = Dictionary(post.media.compactMap { item in item.key.map { ($0, item) } }, uniquingKeysWith: { a, _ in a })
-        let placed = Set(lines.compactMap(\.imageKey))
+        let placed = Set(pieces.compactMap { if case .image(let key) = $0 { key } else { nil } })
         VStack(alignment: .leading, spacing: 4) {
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                if let key = line.imageKey {
+            ForEach(Array(pieces.enumerated()), id: \.offset) { _, piece in
+                switch piece {
+                case .image(let key):
                     if let url = byKey[key]?.url { picture(url) }
-                } else {
-                    Text(styled(line))
-                        .font(.system(size: 16, weight: line.bold ? .bold : .regular))
-                        .italic(line.italic)
-                        .multilineTextAlignment(line.centered ? .center : .leading)
-                        .frame(maxWidth: .infinity, alignment: line.centered ? .center : .leading)
-                        .textSelection(.enabled)
+                case .text(let text):
+                    MarkText(raw: text, size: 16, selectable: true)
                 }
             }
             ForEach(post.media.filter { $0.isImage && !placed.contains($0.key ?? "-") && $0.url != post.cover }, id: \.self) { item in
                 if let url = item.url { picture(url) }
             }
         }
-    }
-
-    private func styled(_ line: PostMarkup.Line) -> AttributedString {
-        var text = LinkedText.attributed(line.text.isEmpty ? " " : line.text, color: .white)
-        if line.underline { text.underlineStyle = .single }
-        if line.strike { text.strikethroughStyle = .single }
-        return text
     }
 
     private func picture(_ url: URL) -> some View {

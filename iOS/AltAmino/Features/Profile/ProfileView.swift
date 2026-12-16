@@ -305,10 +305,7 @@ private struct ProfileContent: View {
                         .foregroundStyle(Theme.secondaryText)
                 }
                 if !bio.isEmpty {
-                    Text(bio)
-                        .font(.system(size: 15))
-                        .lineLimit(8)
-                        .textSelection(.enabled)
+                    MarkText(raw: bio, size: 15, selectable: true, lineLimit: 8)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -425,9 +422,7 @@ struct WallCommentRow: View {
                     }
                 }
                 if !comment.content.isEmpty {
-                    Text(comment.content)
-                        .font(.system(size: 15))
-                        .textSelection(.enabled)
+                    MarkText(raw: comment.content, size: 15, selectable: true)
                 }
                 if let image = comment.media.first?.url {
                     RemoteImage(url: image, maxPixel: 600)
