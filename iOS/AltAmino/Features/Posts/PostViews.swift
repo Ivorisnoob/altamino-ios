@@ -119,6 +119,7 @@ private struct PostDetailContent: View {
                 if !post.title.trimmingCharacters(in: .whitespaces).isEmpty {
                     Text(post.title).font(.system(size: 24, weight: .heavy)).textSelection(.enabled)
                 }
+                if post.isWiki { WikiDetails(entry: post) }
                 PostBody(post: post) { viewingImage = $0 }
 
                 HStack(spacing: 18) {
@@ -156,7 +157,7 @@ private struct PostDetailContent: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Theme.background)
-        .navigationTitle("Post")
+        .navigationTitle(post.isWiki ? "Wiki" : "Post")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .safeAreaInset(edge: .bottom, spacing: 0) { composer }

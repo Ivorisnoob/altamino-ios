@@ -123,6 +123,9 @@ extension View {
         .navigationDestination(for: PostRoute.self) { route in
             PostDetailView(route: route)
         }
+        .navigationDestination(for: WikiFolderRoute.self) { route in
+            WikiFolderView(route: route)
+        }
         .navigationDestination(for: SettingsRoute.self) { _ in
             SettingsView()
         }

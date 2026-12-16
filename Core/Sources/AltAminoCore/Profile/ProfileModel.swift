@@ -16,6 +16,8 @@ public final class ProfileModel {
     public private(set) var isChangingFollow = false
     /// Whether you have blocked this user (not loaded for your own profile).
     public private(set) var isBlocked = false
+    /// Their Wikis tab in this community (own entries and saved ones); empty globally.
+    public private(set) var wikis: [Post] = []
     /// The last action that failed, for a brief message.
     public var actionError: AminoError?
 
@@ -37,6 +39,11 @@ public final class ProfileModel {
         if !isMe {
             Task { [client = session.client, uid] in
                 if let blocked = try? await client.blockedUids() { self.isBlocked = blocked.contains(uid) }
+            }
+        }
+        if ndcId > 0 {
+            Task { [client = session.client, uid, ndcId] in
+                if let entries = try? await client.userWikis(ndcId: ndcId, uid: uid) { self.wikis = entries }
             }
         }
         async let fresh = session.client.profile(uid: uid, ndcId: ndcId)

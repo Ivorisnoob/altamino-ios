@@ -54,10 +54,11 @@ final class LinkPreviews {
         case .user(let uid, let ndcId):
             guard let user = try? await client.profile(uid: uid, ndcId: ndcId) else { return nil }
             return LinkPreview(kind: .profile, title: user.nickname, subtitle: "Profile", imageURL: user.icon)
-        case .post(let blogId, let ndcId):
-            guard let post = try? await client.post(ndcId: ndcId, blogId: blogId) else { return nil }
-            return LinkPreview(kind: .post, title: post.title.isEmpty ? "Post" : post.title,
-                               subtitle: "Post", imageURL: post.media.first(where: { $0.type == 100 })?.url)
+        case .post(let id, let ndcId), .wiki(let id, let ndcId):
+            let kind: Post.Kind = if case .wiki = link { .wiki } else { .blog }
+            guard let post = try? await client.post(ndcId: ndcId, id: id, kind: kind) else { return nil }
+            return LinkPreview(kind: .post, title: post.title.isEmpty ? (post.isWiki ? "Wiki" : "Post") : post.title,
+                               subtitle: post.isWiki ? "Wiki" : "Post", imageURL: post.cover)
         case .chat(let threadId, let ndcId):
             guard let thread = try? await client.chat(ndcId: ndcId, threadId: threadId) else { return nil }
             return LinkPreview(kind: .chat, title: thread.title ?? "Chat", subtitle: "Chat · \(thread.membersCount) members", imageURL: thread.icon)

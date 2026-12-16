@@ -1,8 +1,18 @@
 import Foundation
 
-/// A blog post in a community feed.
+/// A blog post, or a wiki entry (Amino's "item"), which is a post with a title, properties and
+/// keywords that lives in the community's catalog. Both use the same endpoints apart from the
+/// path ("blog" or "item"), so likes, comments, links and the detail screen are shared.
 public struct Post: Sendable, Hashable, Identifiable, Decodable {
-    public let blogId: String
+    public enum Kind: Sendable, Hashable {
+        case blog, wiki
+
+        /// The path segment and the key the server answers with.
+        public var path: String { self == .blog ? "blog" : "item" }
+    }
+
+    public let kind: Kind
+    public let postId: String
     public var ndcId: Int
     public var author: UserProfile?
     public var title: String
@@ -14,18 +24,30 @@ public struct Post: Sendable, Hashable, Identifiable, Decodable {
     public var isLiked: Bool
     public var commentsCount: Int
     public var type: Int
+    /// Wiki only: rows like "Rating ★★★★" or "Birthday: …".
+    public var props: [WikiProperty]
+    /// Wiki only.
+    public var keywords: [String]
+    /// Wiki only: the entry's background colour (#RRGGBB).
+    public var backgroundColor: String?
 
-    public var id: String { blogId }
+    public var id: String { postId }
+    public var isWiki: Bool { kind == .wiki }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: AnyKey.self)
-        guard let id = c.nonEmptyString("blogId") else {
+        if let id = c.nonEmptyString("itemId") {
+            kind = .wiki
+            postId = id
+        } else if let id = c.nonEmptyString("blogId") {
+            kind = .blog
+            postId = id
+        } else {
             throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "post without id"))
         }
-        blogId = id
         ndcId = c.int("ndcId") ?? 0
         author = c.value("author", UserProfile.self)
-        title = c.string("title") ?? ""
+        title = c.string("title") ?? c.string("label") ?? ""
         content = c.string("content") ?? ""
         media = c.media("mediaList")
         createdTime = c.date("createdTime") ?? .distantPast
@@ -33,10 +55,92 @@ public struct Post: Sendable, Hashable, Identifiable, Decodable {
         isLiked = (c.int("votedValue") ?? 0) != 0
         commentsCount = c.int("commentsCount") ?? 0
         type = c.int("type") ?? 0
-        let style = c.object("extensions")?.object("style")
+        let extensions = c.object("extensions")
+        props = extensions?.list("props", of: WikiProperty.self) ?? []
+        keywords = (c.string("keywords") ?? "").split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let style = extensions?.object("style")
+        backgroundColor = style?.nonEmptyString("backgroundColor")
         cover = style?.media("coverMediaList").first { $0.url != nil }?.url
             ?? c.object("metadata")?.url("coverImage")
             ?? media.first { $0.isImage && $0.url != nil }?.url
+    }
+}
+
+/// One row of a wiki entry's details.
+public struct WikiProperty: Sendable, Hashable, Decodable {
+    public enum Kind: String, Sendable, Hashable {
+        case text, date
+        case stars = "levelStar"
+        case hearts = "levelHeart"
+        case cost = "levelCost"
+    }
+
+    public var title: String
+    public var kind: Kind
+    public var value: String
+
+    /// For stars, hearts and cost: how many of five.
+    public var level: Int? {
+        kind == .text || kind == .date ? nil : Int(value).map { min(5, max(0, $0)) }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: AnyKey.self)
+        title = c.string("title") ?? ""
+        kind = c.string("type").flatMap(Kind.init(rawValue:)) ?? .text
+        value = c.string("value") ?? c.int("value").map(String.init) ?? ""
+    }
+}
+
+/// A folder in a community's wiki catalog.
+public struct WikiCategory: Sendable, Hashable, Identifiable, Decodable {
+    /// The catalog's top: curated entries and the top-level folders.
+    public static let rootId = "00000000-0000-0000-0000-000000000001"
+    /// Every entry in the community, curated or not.
+    public static let allEntriesId = "00000000-0000-0000-0000-000000000002"
+
+    public let categoryId: String
+    public var label: String
+    public var parentId: String?
+    public var itemsCount: Int
+    public var subcategoriesCount: Int
+    public var icon: URL?
+    public var position: Int
+
+    public var id: String { categoryId }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: AnyKey.self)
+        guard let id = c.nonEmptyString("categoryId") else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "category without id"))
+        }
+        categoryId = id
+        label = c.string("label") ?? ""
+        parentId = c.nonEmptyString("parentCategoryId")
+        itemsCount = c.int("itemsCount") ?? 0
+        subcategoriesCount = c.int("subcategoriesCount") ?? 0
+        icon = c.url("icon") ?? c.media("mediaList").first(where: \.isImage)?.url
+        position = c.int("position") ?? 0
+    }
+}
+
+/// A community's wiki folders, and the "All Entries" view.
+public struct WikiCatalog: Sendable, Decodable {
+    public var categories: [WikiCategory]
+    public var allEntries: WikiCategory?
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: AnyKey.self)
+        categories = c.list("itemCategoryList", of: WikiCategory.self)
+        allEntries = c.value("allEntriesItemCategory", WikiCategory.self)
+    }
+
+    public var root: WikiCategory? { categories.first { $0.categoryId == WikiCategory.rootId } }
+
+    /// Folders directly inside one, in their order.
+    public func children(of id: String) -> [WikiCategory] {
+        categories.filter { $0.parentId == id }.sorted { $0.position < $1.position }
     }
 }
 
@@ -47,7 +151,7 @@ public struct PostPage: Sendable, Decodable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: AnyKey.self)
-        posts = c.list("blogList", of: Post.self)
+        posts = c.contains(AnyKey("itemList")) ? c.list("itemList", of: Post.self) : c.list("blogList", of: Post.self)
         nextPageToken = c.object("paging")?.nonEmptyString("nextPageToken")
     }
 }

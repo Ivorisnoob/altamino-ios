@@ -40,8 +40,9 @@ private struct AppLinkHandling: ViewModifier {
             navigator.push(ProfileRoute(uid: uid, ndcId: ndcId))
         case .chat(let threadId, let ndcId):
             navigator.push(ChatRoute(ndcId: ndcId, threadId: threadId))
-        case .post(let blogId, let ndcId):
-            if let post = try? await client.post(ndcId: ndcId, blogId: blogId) {
+        case .post(let id, let ndcId), .wiki(let id, let ndcId):
+            let kind: Post.Kind = if case .wiki = link { .wiki } else { .blog }
+            if let post = try? await client.post(ndcId: ndcId, id: id, kind: kind) {
                 navigator.push(PostRoute(post: post))
             } else if let fallback {
                 await UIApplication.shared.open(fallback)

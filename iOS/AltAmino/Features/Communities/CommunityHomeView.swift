@@ -10,6 +10,7 @@ struct CommunityHomeView: View {
 
     @State private var tab: Tab = .posts
     @State private var feed: PostFeed?
+    @State private var wiki: WikiCatalogModel?
     @State private var composing = false
     @State private var publicChats: [ChatThread] = []
     @State private var publicState: LoadState = .idle
@@ -17,7 +18,7 @@ struct CommunityHomeView: View {
     @State private var confirmLeave = false
     @State private var error: String?
 
-    enum Tab: Hashable { case posts, myChats, publicChats }
+    enum Tab: Hashable { case posts, wiki, myChats, publicChats }
 
     private var joined: Bool { inbox.isJoined(community.ndcId) }
 
@@ -27,8 +28,9 @@ struct CommunityHomeView: View {
                 header
                 Picker("Show", selection: $tab) {
                     Text("Posts").tag(Tab.posts)
+                    Text("Wiki").tag(Tab.wiki)
                     if joined { Text("My Chats").tag(Tab.myChats) }
-                    Text("Public Chats").tag(Tab.publicChats)
+                    Text(joined ? "Public" : "Public Chats").tag(Tab.publicChats)
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 16)
@@ -36,6 +38,8 @@ struct CommunityHomeView: View {
 
                 if tab == .posts {
                     posts
+                } else if tab == .wiki {
+                    if let wiki { WikiCatalogSection(model: wiki) }
                 } else if tab == .myChats && joined {
                     let list = inbox.list(for: community.ndcId)
                     threadRows(list.threads, isLoading: list.state.isLoading, empty: "You haven't joined any chats here yet.")
@@ -53,10 +57,14 @@ struct CommunityHomeView: View {
         .overlay(alignment: .top) { topBar }
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
-        .onAppear { if feed == nil { feed = PostFeed(session: session, ndcId: community.ndcId) } }
+        .onAppear {
+            if feed == nil { feed = PostFeed(session: session, ndcId: community.ndcId) }
+            if wiki == nil { wiki = WikiCatalogModel(session: session, ndcId: community.ndcId) }
+        }
         .refreshable {
             switch tab {
             case .posts: await feed?.load()
+            case .wiki: await wiki?.load()
             case .myChats: await inbox.list(for: community.ndcId).load()
             case .publicChats: await loadPublic(force: true)
             }

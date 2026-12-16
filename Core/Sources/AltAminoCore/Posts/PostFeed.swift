@@ -77,7 +77,7 @@ public final class PostModel {
     }
 
     public func load() async {
-        async let fresh = try? session.client.post(ndcId: post.ndcId, blogId: post.blogId)
+        async let fresh = try? session.client.post(ndcId: post.ndcId, id: post.postId, kind: post.kind)
         await loadComments()
         if let fresh = await fresh { post = fresh }
     }
@@ -86,7 +86,7 @@ public final class PostModel {
         guard !commentsState.isLoading, !more || canLoadMoreComments else { return }
         commentsState = .loading
         do {
-            let page = try await session.client.postComments(ndcId: post.ndcId, blogId: post.blogId, start: more ? comments.count : 0, size: Self.pageSize)
+            let page = try await session.client.postComments(ndcId: post.ndcId, id: post.postId, kind: post.kind, start: more ? comments.count : 0, size: Self.pageSize)
             if more {
                 let known = Set(comments.map(\.id))
                 comments += page.filter { !known.contains($0.id) }
@@ -105,7 +105,7 @@ public final class PostModel {
         post.isLiked.toggle()
         post.likes += post.isLiked ? 1 : -1
         do {
-            try await session.client.setPostLiked(post.isLiked, ndcId: post.ndcId, blogId: post.blogId)
+            try await session.client.setPostLiked(post.isLiked, ndcId: post.ndcId, id: post.postId, kind: post.kind)
         } catch {
             post = before
             actionError = .wrap(error)
@@ -117,7 +117,7 @@ public final class PostModel {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return false }
         do {
-            let comment = try await session.client.commentOnPost(text, ndcId: post.ndcId, blogId: post.blogId)
+            let comment = try await session.client.commentOnPost(text, ndcId: post.ndcId, id: post.postId, kind: post.kind)
             comments.insert(comment, at: 0)
             post.commentsCount += 1
             return true

@@ -153,6 +153,25 @@ func line(_ message: ChatMessage) -> String {
             print("\(c.collectionId)  \(c.name)  \(c.stickers.count) stickers  first \(c.stickers.first?.icon?.absoluteString ?? "-")")
         }
 
+    case "wikis":
+        // amino wikis <ndcId> [categoryId]: the catalog's folders and one folder's entries (read-only)
+        let ndc = intArg(0, "ndcId")
+        let catalog = try await client.wikiCatalog(ndcId: ndc)
+        let folder = args.count > 1 ? args[1] : WikiCategory.rootId
+        for c in catalog.children(of: folder) { print("📁 \(c.label)  \(c.itemsCount) entries  \(c.subcategoriesCount) folders  \(c.categoryId)") }
+        if let all = catalog.allEntries { print("📚 \(all.label)  \(all.itemsCount)") }
+        for w in try await client.wikis(ndcId: ndc, categoryId: folder, size: 5).posts {
+            print("• \(w.title)  by \(w.author?.nickname ?? "?")  ♥\(w.likes)  props \(w.props.map { "\($0.title)=\($0.value)(\($0.kind))" })  keywords \(w.keywords)  cover \(w.cover != nil)")
+        }
+
+    case "wiki":
+        // amino wiki <ndcId> <itemId>: one entry (read-only)
+        guard args.count > 1 else { fail("usage: amino wiki <ndcId> <itemId>") }
+        let w = try await client.post(ndcId: intArg(0, "ndcId"), id: args[1], kind: .wiki)
+        print("\(w.title) [\(w.kind)]  by \(w.author?.nickname ?? "?")  ♥\(w.likes) 💬\(w.commentsCount)  media \(w.media.count)  bg \(w.backgroundColor ?? "-")")
+        print(String(w.content.prefix(200)))
+        for c in try await client.postComments(ndcId: w.ndcId, id: w.postId, kind: .wiki, size: 3) { print("  💬 \(c.author?.nickname ?? "?"): \(c.content.prefix(60))") }
+
     case "pack":
         // amino pack <ndcId> <collectionId>: one sticker pack, its price and whether you have it (read-only)
         guard args.count > 1 else { fail("usage: amino pack <ndcId> <collectionId>") }

@@ -4,7 +4,8 @@ import Foundation
 /// (altamino.top/p/…, aminoapps.com/…) need the server's link-resolution first.
 public enum AppLink: Sendable, Hashable {
     case user(uid: String, ndcId: Int)
-    case post(blogId: String, ndcId: Int)
+    case post(postId: String, ndcId: Int)
+    case wiki(itemId: String, ndcId: Int)
     case chat(threadId: String, ndcId: Int)
     case community(ndcId: Int)
 
@@ -33,7 +34,8 @@ public enum AppLink: Sendable, Hashable {
         let object = parts.count > 1 ? parts[1] : nil
         switch kind {
         case "user-profile": guard let object else { return nil }; self = .user(uid: object, ndcId: ndcId)
-        case "blog", "item", "announcement": guard let object else { return nil }; self = .post(blogId: object, ndcId: ndcId)
+        case "blog", "announcement": guard let object else { return nil }; self = .post(postId: object, ndcId: ndcId)
+        case "item": guard let object else { return nil }; self = .wiki(itemId: object, ndcId: ndcId)
         case "chat-thread": guard let object else { return nil }; self = .chat(threadId: object, ndcId: ndcId)
         case "community", "home": self = .community(ndcId: Int(object ?? "") ?? ndcId)
         default: return nil

@@ -66,6 +66,9 @@ private struct ProfileContent: View {
                 about
                     .padding(.horizontal, 16)
                     .padding(.top, 18)
+                if !model.wikis.isEmpty {
+                    wikis.padding(.top, 22)
+                }
                 wall
                     .padding(.top, 22)
             }
@@ -367,6 +370,26 @@ private struct ProfileContent: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+    }
+
+    // MARK: Wikis
+
+    private var wikis: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Wikis (\(model.wikis.count))")
+                .font(.system(size: 18, weight: .heavy))
+                .padding(.horizontal, 16)
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 10) {
+                    ForEach(model.wikis) { entry in
+                        NavigationLink(value: PostRoute(post: entry)) { WikiCard(entry: entry).frame(width: 130) }
+                            .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+            .scrollIndicators(.hidden)
         }
     }
 

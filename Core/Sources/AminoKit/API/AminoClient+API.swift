@@ -142,8 +142,9 @@ extension AminoClient {
         return try await perform(.whole("/x\(ndcId)/s/feed/blog-all", query: query))
     }
 
-    public func post(ndcId: Int, blogId: String) async throws -> Post {
-        try await perform(.field("/x\(ndcId)/s/blog/\(blogId)", key: "blog"))
+    /// One post or wiki entry, fresh.
+    public func post(ndcId: Int, id: String, kind: Post.Kind = .blog) async throws -> Post {
+        try await perform(.field("/x\(ndcId)/s/\(kind.path)/\(id)", key: kind.path))
     }
 
     /// Publishes a post. Pictures are uploaded first; each is shown where the text has its
@@ -166,8 +167,8 @@ extension AminoClient {
         ]))
     }
 
-    public func setPostLiked(_ liked: Bool, ndcId: Int, blogId: String) async throws {
-        let path = "/x\(ndcId)/s/blog/\(blogId)/vote"
+    public func setPostLiked(_ liked: Bool, ndcId: Int, id: String, kind: Post.Kind = .blog) async throws {
+        let path = "/x\(ndcId)/s/\(kind.path)/\(id)/vote"
         if liked {
             try await perform(.action(.post, path, body: ["value": 4, "eventSource": "PostDetailView"]))
         } else {
@@ -175,12 +176,12 @@ extension AminoClient {
         }
     }
 
-    public func postComments(ndcId: Int, blogId: String, start: Int = 0, size: Int = 25) async throws -> [Comment] {
-        try await perform(.list("/x\(ndcId)/s/blog/\(blogId)/comment", query: [("sort", "newest"), ("start", "\(start)"), ("size", "\(size)")], key: "commentList"))
+    public func postComments(ndcId: Int, id: String, kind: Post.Kind = .blog, start: Int = 0, size: Int = 25) async throws -> [Comment] {
+        try await perform(.list("/x\(ndcId)/s/\(kind.path)/\(id)/comment", query: [("sort", "newest"), ("start", "\(start)"), ("size", "\(size)")], key: "commentList"))
     }
 
-    public func commentOnPost(_ text: String, ndcId: Int, blogId: String) async throws -> Comment {
-        try await perform(.field("/x\(ndcId)/s/blog/\(blogId)/comment", method: .post,
+    public func commentOnPost(_ text: String, ndcId: Int, id: String, kind: Post.Kind = .blog) async throws -> Comment {
+        try await perform(.field("/x\(ndcId)/s/\(kind.path)/\(id)/comment", method: .post,
                                  body: ["content": .string(text), "mediaList": [], "eventSource": "PostDetailView"], key: "comment"))
     }
 
@@ -404,5 +405,24 @@ extension AminoClient {
     /// A fresh clientRefId for a message about to be sent.
     public nonisolated static func makeClientRefId() -> Int {
         Int.random(in: 100_000_000...999_999_999)
+    }
+}
+
+// MARK: - Wiki
+
+extension AminoClient {
+    /// The community's wiki folders.
+    public func wikiCatalog(ndcId: Int) async throws -> WikiCatalog {
+        try await perform(.whole("/x\(ndcId)/s/item-category"))
+    }
+
+    /// Entries in one folder (or the root's curated entries, or All Entries).
+    public func wikis(ndcId: Int, categoryId: String, start: Int = 0, size: Int = 25) async throws -> PostPage {
+        try await perform(.whole("/x\(ndcId)/s/item-category/\(categoryId)/list", query: [("start", "\(start)"), ("size", "\(size)")]))
+    }
+
+    /// A member's Wikis tab: their own entries and saved ones, pinned first.
+    public func userWikis(ndcId: Int, uid: String, start: Int = 0, size: Int = 25) async throws -> [Post] {
+        try await perform(.list("/x\(ndcId)/s/item", query: [("type", "user-all"), ("q", uid), ("start", "\(start)"), ("size", "\(size)")], key: "itemList"))
     }
 }
