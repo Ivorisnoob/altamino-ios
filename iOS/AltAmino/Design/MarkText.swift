@@ -7,11 +7,17 @@ import UIKit
 enum AltMark {
     /// Text without any tags, for previews, notifications and reply quotes.
     static func plain(_ raw: String) -> String {
-        let text: String = raw.contains("[") ? (AAMarkStrip(raw) ?? raw) : raw
+        var text: String = raw.contains("[") ? (AAMarkStrip(raw) ?? raw) : raw
+        if text.contains("|"), let inlineLink {
+            text = inlineLink.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "$1")
+        }
         return text.contains(Mention.open) ? text.replacingOccurrences(of: Mention.open, with: "@").replacingOccurrences(of: Mention.close, with: "") : text
     }
 
     static let actionKey = NSAttributedString.Key("AABlockAction")
+
+    /// [label|url], shown as the label (the renderer makes it a link).
+    private static let inlineLink = try? NSRegularExpression(pattern: #"\[([^\[\]|\n]+)\|((?:https?|ndc)://[^\[\]\s|]+)\]"#)
 
     // NSCache is thread-safe.
     nonisolated(unsafe) private static let cache: NSCache<NSString, NSAttributedString> = {

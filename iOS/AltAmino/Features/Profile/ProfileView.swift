@@ -360,10 +360,12 @@ private struct ProfileContent: View {
                         .foregroundStyle(Theme.secondaryText)
                 }
                 if !bio.isEmpty {
-                    if AABlocksHasMarkup(bio) {
-                        RichContent(raw: bio, size: 15)
-                    } else {
-                        MarkText(raw: bio, size: 15, selectable: true, lineLimit: 8)
+                    Collapsible(limit: 220) {
+                        if AABlocksHasMarkup(bio) {
+                            RichContent(raw: bio, size: 15)
+                        } else {
+                            MarkText(raw: bio, size: 15, selectable: true)
+                        }
                     }
                 }
             }

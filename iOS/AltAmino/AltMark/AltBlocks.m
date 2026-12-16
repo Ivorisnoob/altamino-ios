@@ -495,6 +495,24 @@ static UIFont *AABTraits(UIFont *font, UIFontDescriptorSymbolicTraits traits) {
   return [UIFont italicSystemFontOfSize:font.pointSize];
 }
 
+// Inline links, [label|url]: only the label shows, styled as a link, and it opens the url.
+// Runs on the finished text, so a label can carry AltMark of its own.
+static void AABInlineLinks(NSMutableAttributedString *out, UIColor *linkColor) {
+  static NSRegularExpression *re;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{ re = AABRegex(@"\\[([^\\[\\]|\\n]+)\\|((?:https?|ndc)://[^\\[\\]\\s|]+)\\]"); });
+  if ([out.string rangeOfString:@"|"].location == NSNotFound) return;
+  NSArray<NSTextCheckingResult *> *matches = [re matchesInString:out.string options:0 range:NSMakeRange(0, out.length)];
+  for (NSTextCheckingResult *m in matches.reverseObjectEnumerator) {
+    NSString *url = [out.string substringWithRange:[m rangeAtIndex:2]];
+    NSMutableAttributedString *label = [[out attributedSubstringFromRange:[m rangeAtIndex:1]] mutableCopy];
+    NSRange all = NSMakeRange(0, label.length);
+    [label addAttribute:NSForegroundColorAttributeName value:linkColor range:all];
+    [label addAttribute:AABlockActionAttributeName value:[@"link:" stringByAppendingString:url] range:all];
+    [out replaceCharactersInRange:m.range withAttributedString:label];
+  }
+}
+
 static void AABMarkActions(NSMutableAttributedString *out, NSString *raw) {
   static NSRegularExpression *copy, *note;
   static dispatch_once_t once;
@@ -577,6 +595,7 @@ NSAttributedString *AABlockDefaultText(NSString *raw, UIFont *font, UIColor *col
     }
   }
   AABMarkActions(out, raw);
+  AABInlineLinks(out, linkColor);
   return out;
 }
 
