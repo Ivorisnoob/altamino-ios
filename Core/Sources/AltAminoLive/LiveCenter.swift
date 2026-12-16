@@ -17,10 +17,10 @@ public final class LiveCenter {
     /// Chats on screen right now. The floating window hides while the call's chat is one of them.
     public private(set) var chatsOnScreen: Set<String> = []
 
-    /// The call's chat is off screen: show the floating window. Listeners leave with the chat,
-    /// so only someone on stage gets one.
+    /// The call's chat is off screen: show the floating window (listeners and speakers alike;
+    /// going back from the chat minimizes the voice chat, it doesn't leave it).
     public var showsFloatingWindow: Bool {
-        guard let call, !call.isEnded, call.role == .speaker else { return false }
+        guard let call, !call.isEnded else { return false }
         return !chatsOnScreen.contains(call.threadId)
     }
     /// Chats where the user chose Stop Listening; opening the chat again starts over.
@@ -50,7 +50,7 @@ public final class LiveCenter {
 
     /// Opening a chat with a live session puts you in its audience, as in Amino: you hear it
     /// without tapping anything, member or not. JOIN then takes you on stage. Nothing happens
-    /// while you're in another chat's session or chose Stop Listening here.
+    /// while you're in another chat's session (JOIN there switches) or chose Stop Listening here.
     public func listen(_ thread: ChatThread) async {
         let threadId = thread.threadId
         guard call == nil, !isJoining, chatsOnScreen.contains(threadId), !stoppedListening.contains(threadId),
@@ -96,10 +96,8 @@ public final class LiveCenter {
     public func chatDisappeared(_ threadId: String) {
         chatsOnScreen.remove(threadId)
         stoppedListening.remove(threadId)
-        guard let call, call.threadId == threadId else { return }
-        call.isChatOnScreen = false
-        // Listening goes with the chat; people on stage keep talking from the floating window.
-        if call.role != .speaker { Task { await call.leave() } }
+        // Leaving the chat minimizes its voice chat to the floating window; ✕ there leaves it.
+        if call?.threadId == threadId { call?.isChatOnScreen = false }
     }
 
     /// Whether you're in this chat's session.

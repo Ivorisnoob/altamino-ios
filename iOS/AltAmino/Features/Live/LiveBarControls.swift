@@ -5,7 +5,8 @@ import SwiftUI
 /// Amino's voice chat buttons in the message bar. Opening a live chat already plays it (you're in
 /// the audience), so the teal JOIN takes you on stage, or asks a host when the chat needs that.
 /// On stage: your mic and the red hang-up, which steps you back down to listening. "•••" has the
-/// rest, including Stop Listening. People who haven't joined a public chat can listen but not speak.
+/// rest, including Stop Listening. Going back from the chat minimizes the voice chat to the floating
+/// window. People who haven't joined a public chat can listen but not speak.
 struct LiveBarControls: View {
     @Environment(AminoSession.self) private var session
     @Environment(LiveCenter.self) private var live
