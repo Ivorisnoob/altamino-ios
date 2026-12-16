@@ -150,8 +150,14 @@ func line(_ message: ChatMessage) -> String {
 
     case "stickers":
         for c in try await client.stickerCollections(ndcId: intArg(0, "ndcId")) {
-            print("\(c.name)  \(c.stickers.count) stickers  first \(c.stickers.first?.icon?.absoluteString ?? "-")")
+            print("\(c.collectionId)  \(c.name)  \(c.stickers.count) stickers  first \(c.stickers.first?.icon?.absoluteString ?? "-")")
         }
+
+    case "pack":
+        // amino pack <ndcId> <collectionId>: one sticker pack, its price and whether you have it (read-only)
+        guard args.count > 1 else { fail("usage: amino pack <ndcId> <collectionId>") }
+        let p = try await client.stickerCollection(args[1], ndcId: intArg(0, "ndcId"))
+        print("\(p.name) by \(p.authorName ?? "?")  \(p.stickersCount) stickers (\(p.stickers.count) loaded)  price \(p.price)  owned \(p.isOwned)  active \(p.isActivated)")
 
     case "notifications":
         for n in try await client.notifications(ndcId: args.isEmpty ? 0 : intArg(0, "ndcId"), size: 8) {

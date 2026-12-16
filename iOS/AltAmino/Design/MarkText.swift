@@ -1,3 +1,4 @@
+import AltAminoCore
 import SwiftUI
 import UIKit
 
@@ -6,7 +7,8 @@ import UIKit
 enum AltMark {
     /// Text without any tags, for previews, notifications and reply quotes.
     static func plain(_ raw: String) -> String {
-        raw.contains("[") ? AAMarkStrip(raw) : raw
+        let text: String = raw.contains("[") ? (AAMarkStrip(raw) ?? raw) : raw
+        return text.contains(Mention.open) ? text.replacingOccurrences(of: Mention.open, with: "@").replacingOccurrences(of: Mention.close, with: "") : text
     }
 
     static let actionKey = NSAttributedString.Key("AABlockAction")
@@ -20,8 +22,8 @@ enum AltMark {
 
     /// Inline AltMark, the old [BCIUS] line markers, links, and the tap effects (spoiler, secret,
     /// note, copy). Links become real links so a text view can open them.
-    static func render(_ raw: String, font: UIFont, color: UIColor) -> NSAttributedString {
-        let key = "\(font.fontName)|\(font.pointSize)|\(color.description)|\(raw)" as NSString
+    static func render(_ raw: String, font: UIFont, color: UIColor, mentions: Mentions = .none) -> NSAttributedString {
+        let key = "\(font.fontName)|\(font.pointSize)|\(color.description)|\(mentions.key)|\(raw)" as NSString
         if let hit = cache.object(forKey: key) { return hit }
         let out = NSMutableAttributedString(attributedString: AABlockDefaultText(raw, font, color))
         out.enumerateAttribute(actionKey, in: NSRange(location: 0, length: out.length)) { value, range, _ in
@@ -31,9 +33,19 @@ enum AltMark {
             out.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: range)
         }
         LinkDetector.addLinks(to: out) // bare URLs and ndc:// links in the text
+        MentionStyle.apply(to: out, uids: mentions.uids, ndcId: mentions.ndcId, color: color, size: font.pointSize)
         cache.setObject(out, forKey: key)
         return out
     }
+}
+
+/// Who a message's @mentions point at (its mentionedArray), so they can open profiles.
+struct Mentions: Equatable {
+    var uids: [String] = []
+    var ndcId = 0
+
+    static let none = Mentions()
+    var key: String { "\(ndcId):" + uids.joined(separator: ",") }
 }
 
 /// Text that may carry AltMark. Without any "[" it stays a light SwiftUI Text; with markup it
@@ -47,13 +59,14 @@ struct MarkText: View {
     var hugs = false
     var selectable = false
     var lineLimit = 0
+    var mentions: Mentions = .none
 
     @Environment(\.openURL) private var openURL
 
     var body: some View {
         if raw.contains("[") {
             MarkTextView(
-                text: AltMark.render(raw, font: .systemFont(ofSize: size, weight: weight), color: UIColor(color)),
+                text: AltMark.render(raw, font: .systemFont(ofSize: size, weight: weight), color: UIColor(color), mentions: mentions),
                 hugs: hugs, selectable: selectable, lineLimit: lineLimit, open: { openURL($0) }
             )
         } else if selectable {
@@ -64,7 +77,9 @@ struct MarkText: View {
     }
 
     private var plain: some View {
-        Text(LinkDetector.attributed(raw))
+        Text(MentionStyle.contains(raw)
+             ? MentionStyle.apply(to: LinkDetector.attributed(raw), uids: mentions.uids, ndcId: mentions.ndcId, color: color)
+             : LinkDetector.attributed(raw))
             .font(.system(size: size, weight: Font.Weight(weight)))
             .foregroundStyle(color)
             .tint(color)
@@ -123,13 +138,15 @@ struct MarkTextView: UIViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView view: UITextView, context: Context) -> CGSize? {
-        let offered = proposal.width.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? 320
+        // No width offered means "your ideal size": the text laid out without wrapping.
+        let offered = proposal.width.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         let container = view.textContainer
         let saved = container.size
-        container.size = CGSize(width: offered, height: .greatestFiniteMagnitude)
+        container.size = CGSize(width: offered ?? 10_000, height: .greatestFiniteMagnitude)
         view.layoutManager.ensureLayout(for: container)
         let used = view.layoutManager.usedRect(for: container)
         container.size = saved
+        guard let offered else { return CGSize(width: ceil(used.width), height: ceil(used.height)) }
         return CGSize(width: hugs ? min(offered, ceil(used.width)) : offered, height: ceil(used.height))
     }
 

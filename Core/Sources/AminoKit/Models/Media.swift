@@ -8,10 +8,11 @@ public struct MediaItem: Sendable, Hashable, Decodable {
     /// The name posts use to place it in their text: [IMG=key].
     public var key: String?
 
-    public init(type: Int = 100, url: URL?, caption: String? = nil) {
+    public init(type: Int = 100, url: URL?, caption: String? = nil, key: String? = nil) {
         self.type = type
         self.url = url
         self.caption = caption
+        self.key = key
     }
 
     public init(from decoder: Decoder) throws {

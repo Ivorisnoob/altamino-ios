@@ -146,15 +146,15 @@ extension AminoClient {
         try await perform(.field("/x\(ndcId)/s/blog/\(blogId)", key: "blog"))
     }
 
-    /// Publishes a post with a title, text and pictures (JPEG data, uploaded first and placed after the text).
-    public func createPost(ndcId: Int, title: String, content: String, images: [Data]) async throws {
+    /// Publishes a post. Pictures are uploaded first; each is shown where the text has its
+    /// [IMG=key], and ones the text doesn't place go after it.
+    public func createPost(ndcId: Int, title: String, content: String, images: [PostImage]) async throws {
         var media: [JSONValue] = []
         var body = content
-        for (index, jpeg) in images.enumerated() {
-            let url = try await uploadImage(jpeg)
-            let key = "img\(index + 1)-\(Int.random(in: 1000...9999))"
-            media.append([100, .string(url.absoluteString), nil, .string(key)])
-            body += "\n[IMG=\(key)]"
+        for image in images {
+            let url = try await uploadImage(image.jpeg)
+            media.append([100, .string(url.absoluteString), nil, .string(image.key)])
+            if !body.localizedCaseInsensitiveContains("[IMG=\(image.key)]") { body += "\n[IMG=\(image.key)]" }
         }
         try await perform(.action(.post, "/x\(ndcId)/s/blog", body: [
             "type": 0,
@@ -292,7 +292,7 @@ extension AminoClient {
     /// Sends a text message and returns the server's copy. `clientRefId` comes back on the message
     /// (and on the websocket copy), which is how a pending message is matched to the real one.
     public func sendText(
-        _ text: String, ndcId: Int, threadId: String, clientRefId: Int, replyTo replyMessageId: String? = nil
+        _ text: String, ndcId: Int, threadId: String, clientRefId: Int, replyTo replyMessageId: String? = nil, mentions: [String] = []
     ) async throws -> ChatMessage {
         guard text.count <= Self.maxMessageLength else {
             throw AminoError(.api(code: APICode.messageTooLong), message: "Messages can be at most \(Self.maxMessageLength) characters.")
@@ -304,15 +304,27 @@ extension AminoClient {
             "attachedObject": nil,
         ]
         if let replyMessageId { body["replyMessageId"] = .string(replyMessageId) }
+        if !mentions.isEmpty {
+            body["extensions"] = ["mentionedArray": .array(mentions.map { ["uid": .string($0)] })]
+        }
         return try await perform(.field(APIPath.scope(ndcId) + "/chat/thread/\(threadId)/message", method: .post, body: body, key: "message"))
+    }
+
+    /// Changes the text of one of your own text messages.
+    public func editMessage(ndcId: Int, threadId: String, messageId: String, content: String) async throws {
+        guard content.count <= Self.maxMessageLength else {
+            throw AminoError(.api(code: APICode.messageTooLong), message: "Messages can be at most \(Self.maxMessageLength) characters.")
+        }
+        try await perform(.action(.post, APIPath.scope(ndcId) + "/chat/thread/\(threadId)/message/\(messageId)",
+                                  body: ["content": .string(content)]))
     }
 
     /// Sends text, a photo, a sticker or a voice note and returns the server's copy.
     public func send(
         _ content: OutgoingContent, ndcId: Int, threadId: String, clientRefId: Int, replyTo replyMessageId: String? = nil
     ) async throws -> ChatMessage {
-        if case .text(let text) = content {
-            return try await sendText(text, ndcId: ndcId, threadId: threadId, clientRefId: clientRefId, replyTo: replyMessageId)
+        if case .text(let text, let mentions) = content {
+            return try await sendText(text, ndcId: ndcId, threadId: threadId, clientRefId: clientRefId, replyTo: replyMessageId, mentions: mentions)
         }
         var body: [String: JSONValue] = ["clientRefId": .int(clientRefId), "attachedObject": nil]
         switch content {
@@ -358,6 +370,22 @@ extension AminoClient {
     }
 
     /// Sticker packs the user has turned on, with their stickers.
+    /// One sticker pack with its stickers, price and whether you have it.
+    public func stickerCollection(_ collectionId: String, ndcId: Int) async throws -> StickerCollection {
+        try await perform(.field(APIPath.scope(ndcId) + "/sticker-collection/\(collectionId)",
+                                 query: [("includeStickers", "true")], key: "stickerCollection"))
+    }
+
+    /// Gets a pack from the store (free or for coins).
+    public func purchaseStickerCollection(_ collectionId: String) async throws {
+        try await perform(.action(.post, "/g/s/store/purchase", body: ["objectId": .string(collectionId), "objectType": 114]))
+    }
+
+    /// Shows an owned pack in your sticker panel.
+    public func activateStickerCollection(_ collectionId: String, ndcId: Int) async throws {
+        try await perform(.action(.post, APIPath.scope(ndcId) + "/sticker-collection/\(collectionId)/activate", body: [:]))
+    }
+
     public func stickerCollections(ndcId: Int) async throws -> [StickerCollection] {
         try await perform(.list(APIPath.scope(ndcId) + "/sticker-collection",
                                 query: [("type", "my-active-collection"), ("includeStickers", "true"), ("start", "0"), ("size", "50")],

@@ -48,7 +48,7 @@ public final class PostFeed {
     }
 
     /// Publishes a post, then reloads the feed so it shows at the top.
-    public func publish(title: String, content: String, images: [Data]) async throws {
+    public func publish(title: String, content: String, images: [PostImage]) async throws {
         try await session.client.createPost(ndcId: ndcId, title: title, content: content, images: images)
         await load()
     }

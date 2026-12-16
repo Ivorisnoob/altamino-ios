@@ -2,3 +2,4 @@
 #import "AltMark.h"
 #import "AltMarkDraw.h"
 #import "AltBlocks.h"
+#import "AltEditorBar.h"

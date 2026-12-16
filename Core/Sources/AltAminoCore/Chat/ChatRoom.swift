@@ -32,6 +32,9 @@ public final class ChatRoom {
     public private(set) var isLoadingOlder = false
     /// Other people typing right now.
     public private(set) var typingUsers: [UserProfile] = []
+    /// Who's in the chat, for @mentions; loaded the first time it's needed.
+    public private(set) var members: [UserProfile] = []
+    private var membersLoaded = false
 
     /// Set while the chat is on screen: marks messages read and shows who's typing.
     public var isVisible = false {
@@ -132,10 +135,39 @@ public final class ChatRoom {
     // MARK: - Sending
 
     /// Sends a text message. Shows it at once and swaps in the server's copy when it lands.
-    public func send(_ text: String, replyTo: ChatMessage? = nil) async {
+    public func send(_ text: String, replyTo: ChatMessage? = nil, mentions: [String] = []) async {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        await send(.text(text), replyTo: replyTo)
+        await send(.text(text, mentions: mentions), replyTo: replyTo)
+    }
+
+    public func loadMembers() async {
+        guard !membersLoaded else { return }
+        membersLoaded = true
+        do {
+            members = try await session.client.chatMembers(ndcId: ndcId, threadId: threadId)
+                .filter { $0.uid != session.uid }
+        } catch {
+            membersLoaded = false
+        }
+    }
+
+    /// Changes one of your text messages; shown at once, put back if the server says no.
+    public func edit(_ entry: Entry, to text: String) async throws {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard entry.delivery == .sent, entry.message.uid == session.uid, entry.message.isEditableText,
+              !text.isEmpty, text != entry.message.content,
+              let index = entries.firstIndex(where: { $0.id == entry.id }) else { return }
+        let old = entries[index].message
+        entries[index].message.content = text
+        entries[index].message.isEdited = true
+        do {
+            try await session.client.editMessage(ndcId: ndcId, threadId: threadId, messageId: old.messageId, content: text)
+            DebugLog.log("chat", "edited \(old.messageId.prefix(8))")
+        } catch {
+            if let index = entries.firstIndex(where: { $0.id == entry.id }) { entries[index].message = old }
+            throw error
+        }
     }
 
     /// Sends a photo, sticker, voice note or text. It shows at once (photos and voice notes from a
@@ -149,7 +181,7 @@ public final class ChatRoom {
             ?? session.uid.map { UserProfile(uid: $0, nickname: "") }
         var pending: ChatMessage
         switch content {
-        case .text(let text):
+        case .text(let text, _):
             pending = ChatMessage(messageId: "local-\(ref)", threadId: threadId, ndcId: ndcId, author: me, content: text,
                                   createdTime: Date(), clientRefId: ref)
         case .image(let data):

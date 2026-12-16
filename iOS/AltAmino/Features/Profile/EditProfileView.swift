@@ -13,6 +13,12 @@ struct EditProfileView: View {
     @State private var newAvatar: UIImage?
     @State private var newAvatarJPEG: Data?
     @State private var isSaving = false
+    @State private var bioPreview = false
+    @State private var restoredBio = false
+    @State private var confirmClose = false
+
+    private var draftKey: String { Drafts.bio(ndcId: model.ndcId) }
+    private var bioChanged: Bool { bio != (model.profile?.bio ?? "") }
 
     var body: some View {
         NavigationStack {
@@ -34,9 +40,34 @@ struct EditProfileView: View {
                     TextField("Nickname", text: $nickname)
                         .textInputAutocapitalization(.never)
                 }
-                Section("Bio") {
-                    TextField("Tell people about yourself", text: $bio, axis: .vertical)
-                        .lineLimit(4...12)
+                Section {
+                    if bioPreview {
+                        RichContent(raw: bio.isEmpty ? " " : bio, size: 15)
+                            .padding(.vertical, 4)
+                    } else {
+                        AltMarkEditor(text: $bio, placeholder: "Tell people about yourself", font: .systemFont(ofSize: 16), minHeight: 120)
+                            .padding(.vertical, 4)
+                    }
+                } header: {
+                    HStack {
+                        Text("Bio")
+                        Spacer()
+                        Button(bioPreview ? "Edit" : "Preview") { withAnimation(.snappy) { bioPreview.toggle() } }
+                            .font(.system(size: 13, weight: .semibold))
+                            .textCase(nil)
+                    }
+                } footer: {
+                    if restoredBio {
+                        HStack {
+                            Text("Your unsaved bio was restored.")
+                            Button("Use Saved Bio") {
+                                Drafts.delete(draftKey)
+                                bio = model.profile?.bio ?? ""
+                                restoredBio = false
+                            }
+                            .font(.footnote.weight(.semibold))
+                        }
+                    }
                 }
                 if model.ndcId != 0 {
                     Section {
@@ -51,7 +82,7 @@ struct EditProfileView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel") { if bioChanged { confirmClose = true } else { dismiss() } }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if isSaving {
@@ -63,7 +94,7 @@ struct EditProfileView: View {
                                 let ok = await model.saveEdits(nickname: nickname.trimmingCharacters(in: .whitespaces),
                                                                bio: bio, avatarJPEG: newAvatarJPEG)
                                 isSaving = false
-                                if ok { dismiss() }
+                                if ok { Drafts.delete(draftKey); dismiss() }
                             }
                         }
                         .bold()
@@ -74,6 +105,20 @@ struct EditProfileView: View {
             .onAppear {
                 nickname = model.profile?.nickname ?? ""
                 bio = model.profile?.bio ?? ""
+                if let draft = Drafts.load(draftKey), draft.text != bio {
+                    bio = draft.text
+                    restoredBio = true
+                }
+            }
+            // Unsaved bio edits survive closing the app.
+            .task(id: bio) {
+                try? await Task.sleep(for: .milliseconds(600))
+                guard !Task.isCancelled else { return }
+                if bioChanged { Drafts.save(Draft(text: bio), key: draftKey) } else { Drafts.delete(draftKey) }
+            }
+            .confirmationDialog("Keep your bio changes?", isPresented: $confirmClose, titleVisibility: .visible) {
+                Button("Keep as Draft") { Drafts.save(Draft(text: bio), key: draftKey); dismiss() }
+                Button("Discard Changes", role: .destructive) { Drafts.delete(draftKey); dismiss() }
             }
             .onChange(of: photoItem) { _, item in
                 guard let item else { return }

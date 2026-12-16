@@ -52,11 +52,19 @@ private struct ChatContent: View {
 
     @State private var draft = ""
     @State private var replyingTo: ChatMessage?
+    /// Your message being edited in the bar, and what the bar held before.
+    @State private var editing: ChatMessage?
+    @State private var draftBeforeEdit = ""
+    @State private var editError: String?
+    /// Names picked from the @ list, to their uids.
+    @State private var mentionPicks: [String: String] = [:]
     @State private var atBottom = true
     @State private var sentCount = 0
     /// Messages that arrived while scrolled up.
     @State private var unseen = 0
     @State private var highlighted: String?
+    @State private var search: ChatSearch?
+    @State private var viewingPack: StickerPackRoute?
     /// Hidden until the first page is scrolled to the newest message, so it never flashes the top.
     @State private var positioned = false
     @Environment(\.dismiss) private var dismiss
@@ -66,6 +74,7 @@ private struct ChatContent: View {
     @FocusState private var inputFocused: Bool
 
     private var thread: ChatThread? { room.thread ?? fallbackThread }
+    private var chatDraftKey: String { Drafts.chat(ndcId: room.ndcId, threadId: room.threadId) }
     private var isGroup: Bool { thread.map { $0.kind != .privateChat } ?? true }
 
     var body: some View {
@@ -161,15 +170,10 @@ private struct ChatContent: View {
             .onChange(of: highlighted) { _, id in
                 guard let id else { return }
                 withAnimation(.snappy) { proxy.scrollTo(id, anchor: .center) }
-                Task { try? await Task.sleep(for: .seconds(1.2)); withAnimation { highlighted = nil } }
+                // A search keeps its match lit; a jump to a quoted message fades.
+                if search == nil { Task { try? await Task.sleep(for: .seconds(1.2)); withAnimation { if search == nil { highlighted = nil } } } }
             }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                ChatHeader(title: title, onBack: { dismiss() }, onSettings: room.thread == nil ? nil : {
-                    let screen = ChatSettings(session: session, room: room)
-                    settings = screen
-                    navigator.push(screen)
-                })
-            }
+            .safeAreaInset(edge: .top, spacing: 0) { topBar }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if room.thread?.isMember == false {
                     JoinChatBar(room: room)
@@ -177,6 +181,11 @@ private struct ChatContent: View {
                 ChatInputBar(
                     draft: $draft,
                     replyingTo: $replyingTo,
+                    editing: editing,
+                    mentionPicks: $mentionPicks,
+                    members: room.members,
+                    onNeedMembers: { Task { await room.loadMembers() } },
+                    onCancelEdit: endEditing,
                     typingNames: room.typingUsers.map(\.nickname),
                     focused: $inputFocused,
                     stickers: stickers ?? StickerLibrary(session: session, ndcId: room.ndcId),
@@ -188,10 +197,25 @@ private struct ChatContent: View {
             }
         }
         .task {
+            if draft.isEmpty, let saved = Drafts.load(chatDraftKey) { draft = saved.text }
             if stickers == nil { stickers = StickerLibrary(session: session, ndcId: room.ndcId) }
             if room.state == .idle { await room.load() }
         }
+        // A half-written message is still there when you come back.
+        .task(id: draft) {
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled, editing == nil else { return }
+            Drafts.save(Draft(text: draft), key: chatDraftKey)
+        }
+        .alert("Couldn't edit", isPresented: Binding(get: { editError != nil }, set: { if !$0 { editError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(editError ?? "") }
         .toolbar(.hidden, for: .navigationBar)
+        .onChange(of: search?.current) { _, id in highlighted = id }
+        .sheet(item: $viewingPack) { route in
+            StickerPackSheet(collectionId: route.collectionId, library: stickers ?? StickerLibrary(session: session, ndcId: room.ndcId))
+        }
+        .onChange(of: room.entries.last?.id) { _, _ in search?.refresh(keepPosition: true) }
         .onChange(of: settings?.hasLeft) { _, left in
             // Leaving closes the settings and the chat together.
             if left == true { settings = nil; navigator.pop(2) }
@@ -258,7 +282,10 @@ private struct ChatContent: View {
                     inputFocused = true
                 },
                 onReact: { emoji in Task { await room.toggleReaction(emoji, on: model.entry) } },
-                onDelete: { Task { try? await room.delete(model.entry) } }
+                onDelete: { Task { try? await room.delete(model.entry) } },
+                onEdit: model.isMine && model.entry.delivery == .sent && model.message.isEditableText
+                    ? { startEditing(model.message) } : nil,
+                onViewStickerPack: { viewingPack = StickerPackRoute(collectionId: $0) }
             )
         }
     }
@@ -272,12 +299,66 @@ private struct ChatContent: View {
     }
 
     private func send() {
+        if let editing {
+            let text = draft
+            guard let entry = room.entries.first(where: { $0.message.messageId == editing.messageId }) else { return endEditing() }
+            endEditing()
+            Task {
+                do { try await room.edit(entry, to: text) } catch { editError = AminoError.wrap(error).message }
+            }
+            return
+        }
         let text = draft
         let reply = replyingTo
+        let mentions = Mention.uids(in: text, picked: mentionPicks)
         draft = ""
         replyingTo = nil
+        mentionPicks = [:]
         sentCount += 1
-        Task { await room.send(text, replyTo: reply) }
+        Task { await room.send(text, replyTo: reply, mentions: mentions) }
+    }
+
+    @ViewBuilder private var topBar: some View {
+        if let search {
+            ChatSearchBar(search: search, onDone: endSearch)
+                .transition(.move(edge: .top).combined(with: .opacity))
+        } else {
+            let canSearch = room.state == .loaded
+            let hasThread = room.thread != nil
+            ChatHeader(title: title,
+                       onBack: { dismiss() },
+                       onSearch: canSearch ? { startSearch() } : nil,
+                       onSettings: hasThread ? { openSettings() } : nil)
+        }
+    }
+
+    private func openSettings() {
+        let screen = ChatSettings(session: session, room: room)
+        settings = screen
+        navigator.push(screen)
+    }
+
+    private func startSearch() {
+        inputFocused = false
+        withAnimation(.snappy) { search = ChatSearch(room: room) }
+    }
+
+    private func endSearch() {
+        withAnimation(.snappy) { search = nil; highlighted = nil }
+    }
+
+    private func startEditing(_ message: ChatMessage) {
+        if editing == nil { draftBeforeEdit = draft }
+        replyingTo = nil
+        withAnimation(.snappy) { editing = message }
+        draft = message.content ?? ""
+        inputFocused = true
+    }
+
+    private func endEditing() {
+        withAnimation(.snappy) { editing = nil }
+        draft = draftBeforeEdit
+        draftBeforeEdit = ""
     }
 
 }
@@ -321,6 +402,7 @@ struct JoinChatBar: View {
 struct ChatHeader: View {
     let title: String
     let onBack: () -> Void
+    var onSearch: (() -> Void)?
     var onSettings: (() -> Void)?
 
     var body: some View {
@@ -340,6 +422,16 @@ struct ChatHeader: View {
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
+            if let onSearch {
+                Button(action: onSearch) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 18, weight: .semibold))
+                        .frame(width: 40, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Search in chat")
+            }
             if let onSettings {
                 Button(action: onSettings) {
                     Image(systemName: "gearshape.fill")
@@ -365,6 +457,11 @@ struct ChatHeader: View {
 struct ChatInputBar: View {
     @Binding var draft: String
     @Binding var replyingTo: ChatMessage?
+    let editing: ChatMessage?
+    @Binding var mentionPicks: [String: String]
+    let members: [UserProfile]
+    let onNeedMembers: () -> Void
+    let onCancelEdit: () -> Void
     let typingNames: [String]
     var focused: FocusState<Bool>.Binding
     let stickers: StickerLibrary
@@ -398,7 +495,13 @@ struct ChatInputBar: View {
                     .padding(.vertical, 4)
                     .transition(.opacity)
             }
-            if let replyingTo {
+            if let query = mentionQuery, !mentionMatches(query).isEmpty {
+                MentionSuggestions(people: mentionMatches(query), pick: pickMention)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            if let editing {
+                editBanner(editing)
+            } else if let replyingTo {
                 replyBanner(replyingTo)
             }
             if recorder.state == .recording {
@@ -419,6 +522,8 @@ struct ChatInputBar: View {
         .background { Rectangle().fill(.ultraThinMaterial).ignoresSafeArea(.all, edges: .bottom) }
         .animation(.snappy, value: typingNames)
         .animation(.snappy, value: replyingTo?.messageId)
+        .animation(.snappy, value: mentionQuery)
+        .onChange(of: mentionQuery != nil) { _, typing in if typing { onNeedMembers() } }
         .animation(.snappy, value: showStickers)
         .animation(.snappy, value: recorder.state)
         .onChange(of: focused.wrappedValue) { _, isFocused in if isFocused { showStickers = false } }
@@ -483,7 +588,7 @@ struct ChatInputBar: View {
 
             if canSend {
                 Button(action: onSendText) {
-                    Image(systemName: "arrow.up")
+                    Image(systemName: editing == nil ? "arrow.up" : "checkmark")
                         .font(.system(size: 17, weight: .bold))
                         .frame(width: 38, height: 38)
                         .background(Theme.ownBubble, in: Circle())
@@ -491,7 +596,7 @@ struct ChatInputBar: View {
                 }
                 .buttonStyle(.plain)
                 .transition(.scale.combined(with: .opacity))
-                .accessibilityLabel("Send")
+                .accessibilityLabel(editing == nil ? "Send" : "Save Edit")
             } else {
                 Button {
                     showStickers = false
@@ -555,6 +660,57 @@ struct ChatInputBar: View {
         .transition(.opacity)
     }
 
+    // MARK: Mentions
+
+    /// What follows an "@" being typed at the end of the message, if one is.
+    private var mentionQuery: String? {
+        guard let at = draft.lastIndex(of: "@") else { return nil }
+        if at > draft.startIndex {
+            let before = draft[draft.index(before: at)]
+            guard before.isWhitespace else { return nil } // an email address, or a picked mention
+        }
+        let query = draft[draft.index(after: at)...]
+        guard query.count <= 24, !query.contains(where: \.isNewline), query.filter(\.isWhitespace).count <= 1 else { return nil }
+        return String(query)
+    }
+
+    private func mentionMatches(_ query: String) -> [UserProfile] {
+        let named = members.filter { !$0.nickname.isEmpty }
+        let matches = query.isEmpty ? named : named.filter { $0.nickname.localizedCaseInsensitiveContains(query) }
+        return Array(matches.prefix(5))
+    }
+
+    private func pickMention(_ person: UserProfile) {
+        guard let at = draft.lastIndex(of: "@") else { return }
+        draft = String(draft[..<at]) + Mention.tag(person.nickname) + " "
+        mentionPicks[person.nickname] = person.uid
+    }
+
+    private func editBanner(_ message: ChatMessage) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "pencil").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.accent).frame(width: 3)
+                .padding(.horizontal, 4)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Editing message")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Theme.accent)
+                Text(AltMark.plain(message.content ?? ""))
+                    .font(.caption)
+                    .lineLimit(1)
+                    .foregroundStyle(.white.opacity(0.7))
+            }
+            Spacer()
+            Button(action: onCancelEdit) {
+                Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.white.opacity(0.5))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Cancel Edit")
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
     private func replyBanner(_ message: ChatMessage) -> some View {
         HStack(spacing: 10) {
             RoundedRectangle(cornerRadius: 1.5).fill(Theme.accent).frame(width: 3, height: 30)
@@ -606,5 +762,95 @@ enum PhotoEncoder {
         ]
         guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
         return UIImage(cgImage: cg).jpegData(compressionQuality: quality)
+    }
+}
+
+/// The people matching an "@" being typed, above the message bar.
+private struct MentionSuggestions: View {
+    let people: [UserProfile]
+    let pick: (UserProfile) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(people, id: \.uid) { person in
+                Button { pick(person) } label: {
+                    HStack(spacing: 10) {
+                        Avatar(url: person.icon, size: 30)
+                        Text(person.nickname)
+                            .font(.system(size: 15, weight: .semibold))
+                            .lineLimit(1)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+/// Takes the header's place while searching: the field, where you are in the matches, and
+/// arrows to step through them (up is older, like scrolling up).
+private struct ChatSearchBar: View {
+    @Bindable var search: ChatSearch
+    let onDone: () -> Void
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.6))
+                    TextField("Search this chat", text: $search.query)
+                        .focused($focused)
+                        .submitLabel(.search)
+                        .autocorrectionDisabled()
+                        .onSubmit { search.older() }
+                    if !search.query.isEmpty {
+                        Text(search.matches.isEmpty ? "0" : "\(search.position + 1) of \(search.matches.count)")
+                            .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(.white.opacity(0.6))
+                    }
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 36)
+                .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                Button { search.older() } label: { Image(systemName: "chevron.up").frame(width: 30, height: 36) }
+                    .disabled(search.position + 1 >= search.matches.count)
+                    .accessibilityLabel("Older match")
+                Button { search.newer() } label: { Image(systemName: "chevron.down").frame(width: 30, height: 36) }
+                    .disabled(search.position == 0)
+                    .accessibilityLabel("Newer match")
+                Button("Done", action: onDone).font(.system(size: 16, weight: .semibold))
+            }
+            .font(.system(size: 16, weight: .bold))
+            .buttonStyle(.plain)
+            .padding(.horizontal, 10)
+            .frame(height: 50)
+
+            if search.canSearchOlder && (search.matches.isEmpty || search.position + 1 == search.matches.count) {
+                Button {
+                    Task { await search.searchOlder() }
+                } label: {
+                    HStack(spacing: 6) {
+                        if search.isSearchingOlder { ProgressView().controlSize(.small).tint(.white) }
+                        Text(search.isSearchingOlder ? "Looking further back…"
+                             : search.matches.isEmpty ? "No matches loaded. Search older messages" : "Search older messages")
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.accent)
+                    .padding(.bottom, 8)
+                }
+                .buttonStyle(.plain)
+                .disabled(search.isSearchingOlder)
+            }
+        }
+        .foregroundStyle(.white)
+        .background(.ultraThinMaterial, ignoresSafeAreaEdges: .top)
+        .onAppear { focused = true }
     }
 }

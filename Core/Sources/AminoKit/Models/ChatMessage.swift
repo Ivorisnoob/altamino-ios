@@ -18,6 +18,12 @@ public struct ChatMessage: Sendable, Hashable, Identifiable, Decodable {
     public var stickerURL: URL?
     /// Set for Amino's free emoji stickers, which have no picture to download.
     public var stickerEmoji: String?
+    /// The pack a custom sticker comes from.
+    public var stickerCollectionId: String?
+    /// Changed after it was sent.
+    public var isEdited = false
+    /// Members the message @mentions.
+    public var mentionedUids: [String] = []
     public var replyTo: ReplyPreview?
     public var isHidden: Bool
     /// Emoji and sticker reactions, one entry per distinct reaction.
@@ -35,6 +41,8 @@ public struct ChatMessage: Sendable, Hashable, Identifiable, Decodable {
     }
 
     public var isVoiceNote: Bool { mediaType == 110 }
+    /// Plain text you can change after sending (not media, stickers or system notices).
+    public var isEditableText: Bool { type == 0 && mediaType == 0 && !(content ?? "").isEmpty }
     public var isVideo: Bool { type == 4 }
 
     public struct Reaction: Sendable, Hashable, Decodable, Identifiable {
@@ -76,6 +84,10 @@ public struct ChatMessage: Sendable, Hashable, Identifiable, Decodable {
     }
 
     public var id: String { messageId }
+
+    private struct Mention: Decodable {
+        let uid: String
+    }
 
     /// Normal chat content (text, media, stickers), as opposed to system notices.
     public var isRegular: Bool { type == 0 || type == 2 || type == 3 || type == 4 }
@@ -143,6 +155,7 @@ public struct ChatMessage: Sendable, Hashable, Identifiable, Decodable {
         let extensions = c.object("extensions")
         let sticker = extensions?.object("sticker")
         stickerURL = sticker?.url("iconV2") ?? sticker?.url("icon") ?? (mediaType == 113 ? mediaURL : nil)
+        stickerCollectionId = sticker?.nonEmptyString("stickerCollectionId") ?? sticker?.object("stickerCollectionSummary")?.nonEmptyString("collectionId")
         stickerEmoji = mediaType == 113
             ? EmojiSticker.emoji(from: extensions?.string("originalStickerId") ?? sticker?.string("stickerId") ?? mediaURL?.absoluteString)
             : nil
@@ -150,6 +163,8 @@ public struct ChatMessage: Sendable, Hashable, Identifiable, Decodable {
         reactions = extensions?.list("reactionSummary", of: Reaction.self) ?? []
         duration = extensions?.double("duration")
         bubbleId = c.nonEmptyString("chatBubbleId")
+        isEdited = c.bool("isEdited") ?? false
+        mentionedUids = (extensions?.list("mentionedArray", of: Mention.self) ?? []).map(\.uid)
     }
 
     public static func == (a: Self, b: Self) -> Bool {

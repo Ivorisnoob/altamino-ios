@@ -11,6 +11,9 @@ struct MessageRow: View {
     var onReply: () -> Void = {}
     var onReact: (String) -> Void = { _ in }
     var onDelete: () -> Void = {}
+    /// Set for your own text messages.
+    var onEdit: (() -> Void)?
+    var onViewStickerPack: (String) -> Void = { _ in }
 
     private let avatarSize: CGFloat = 36
     @State private var showFailureActions = false
@@ -43,7 +46,7 @@ struct MessageRow: View {
         }
         .padding(.horizontal, 10)
         .padding(.top, model.showsAvatar ? 8 : 2)
-        .swipeToReply(enabled: model.entry.delivery == .sent, onReply: onReply)
+        .messageSwipe(onReply: model.entry.delivery == .sent ? onReply : nil, onEdit: onEdit)
         .background(isHighlighted ? Theme.accent.opacity(0.18) : .clear)
         .contextMenu {
             if model.entry.delivery == .sent {
@@ -62,6 +65,12 @@ struct MessageRow: View {
             }
             if let text = model.message.content, !text.isEmpty {
                 Button { UIPasteboard.general.string = AltMark.plain(text) } label: { Label("Copy", systemImage: "doc.on.doc") }
+            }
+            if let onEdit {
+                Button(action: onEdit) { Label("Edit", systemImage: "pencil") }
+            }
+            if let pack = model.message.stickerCollectionId {
+                Button { onViewStickerPack(pack) } label: { Label("View Sticker Pack", systemImage: "square.grid.2x2") }
             }
             if model.isMine, model.entry.delivery == .sent {
                 Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
@@ -164,12 +173,21 @@ struct MessageRow: View {
         let skin = skin
         let onDark = skin.map { $0.textIsLight } ?? model.isMine
         return bubbleShell {
-            VStack(alignment: .leading, spacing: 6) {
+            BubbleStack(spacing: 6) {
                 if let reply = model.message.replyTo {
                     ReplyQuote(reply: reply, onDark: onDark)
                         .onTapGesture { if let id = reply.messageId { onQuoteTap(id) } }
                 }
-                MarkText(raw: text, color: skin?.textColor ?? (model.isMine ? .white : .black), hugs: true)
+                MarkText(raw: text, color: skin?.textColor ?? (model.isMine ? .white : .black), hugs: true,
+                         mentions: Mentions(uids: model.message.mentionedUids, ndcId: model.message.ndcId))
+                if let link = LinkDetector.links(in: text).first?.url {
+                    LinkPreviewCard(url: link, onDark: onDark)
+                }
+                if model.message.isEdited {
+                    Text("edited")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle((skin?.textColor ?? (model.isMine ? .white : .black)).opacity(0.55))
+                }
             }
         }
     }
@@ -194,6 +212,36 @@ struct MessageRow: View {
                     .foregroundStyle(.white, Theme.unreadRed)
             }
             .buttonStyle(.plain)
+        }
+    }
+}
+
+/// A bubble's lines stacked as wide as the widest one needs (the text, or the quoted line in a
+/// reply), never wider than offered; each line then fills that width, so the quote's background
+/// lines up with the text. A plain VStack would let the quote stretch the bubble to full width.
+private struct BubbleStack: Layout {
+    var spacing: CGFloat
+
+    private func width(_ subviews: Subviews, offered: CGFloat?) -> CGFloat {
+        subviews.map { view in
+            let ideal = view.sizeThatFits(.unspecified).width
+            guard let offered else { return ideal }
+            return min(ideal, view.sizeThatFits(ProposedViewSize(width: offered, height: nil)).width, offered)
+        }.max() ?? 0
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = width(subviews, offered: proposal.width)
+        let heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+        return CGSize(width: width, height: heights.reduce(0, +) + spacing * CGFloat(max(0, subviews.count - 1)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for view in subviews {
+            let size = ProposedViewSize(width: bounds.width, height: nil)
+            view.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading, proposal: size)
+            y += view.sizeThatFits(size).height + spacing
         }
     }
 }

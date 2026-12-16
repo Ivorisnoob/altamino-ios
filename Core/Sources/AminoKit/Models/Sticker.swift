@@ -6,6 +6,14 @@ public struct StickerCollection: Sendable, Hashable, Identifiable, Decodable {
     public var name: String
     public var icon: URL?
     public var stickers: [Sticker]
+    public var stickersCount: Int
+    /// Who made it, when the server says.
+    public var authorName: String?
+    /// How it can be had: free, coins or Amino+ (restrictionInfo).
+    public var price: StoreItem.Price
+    public var isOwned: Bool
+    /// Shown in your sticker panel.
+    public var isActivated: Bool
 
     public var id: String { collectionId }
 
@@ -18,6 +26,17 @@ public struct StickerCollection: Sendable, Hashable, Identifiable, Decodable {
         name = c.string("name") ?? ""
         icon = c.url("smallIcon") ?? c.url("icon")
         stickers = c.list("stickerList", of: Sticker.self).filter { $0.icon != nil }
+        stickersCount = c.int("stickersCount") ?? stickers.count
+        authorName = c.object("author")?.nonEmptyString("nickname")
+        let restriction = c.object("restrictionInfo")
+        switch restriction?.int("restrictType") {
+        case 4: price = .coins(restriction?.int("restrictValue") ?? 0)
+        case 2: price = .aminoPlus
+        default: price = .free
+        }
+        // Packs in your panel come back without these, but they're yours and on.
+        isOwned = c.object("ownershipInfo") != nil || restriction == nil
+        isActivated = c.bool("isActivated") ?? true
     }
 }
 
@@ -84,7 +103,8 @@ public enum EmojiSticker {
 
 /// Something to send in a chat.
 public enum OutgoingContent: Sendable, Hashable {
-    case text(String)
+    /// Text, and the uids of members it @mentions (they're notified even with the chat muted).
+    case text(String, mentions: [String] = [])
     /// JPEG data.
     case image(Data)
     case sticker(Sticker)

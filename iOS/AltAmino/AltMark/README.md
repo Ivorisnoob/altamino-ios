@@ -7,3 +7,8 @@ don't depend on the Amino app; ios-xp's hook files (*.x) are not needed here bec
 its text views. Swift reaches them through AltAmino-Bridging-Header.h; MarkText.swift is the entry point.
 
 When AltMark changes in ios-xp, copy the files again rather than editing them here.
+
+AltEditorBar.m is ios-xp's src/features/AltEditorBar.x (same commit) with three changes: the
+Logos hooks that attached it to Amino's compose views are replaced by AAEditorBarCreate /
+AAEditorBarInsert / AAEditorBarRefresh (AltEditorBar.h), AAT() always returns English, and
+AALocalizedString is a two-key shim for Cancel and OK.
