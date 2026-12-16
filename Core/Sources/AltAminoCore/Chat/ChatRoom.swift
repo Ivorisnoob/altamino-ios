@@ -157,7 +157,8 @@ public final class ChatRoom {
                                   mediaType: 100, mediaURL: Self.writeLocal(data, ref: ref, ext: "jpg"), createdTime: Date(), clientRefId: ref)
         case .sticker(let sticker):
             pending = ChatMessage(messageId: "local-\(ref)", threadId: threadId, ndcId: ndcId, author: me, content: nil,
-                                  type: 3, mediaType: 113, stickerURL: sticker.icon, createdTime: Date(), clientRefId: ref)
+                                  type: 3, mediaType: 113, stickerURL: sticker.icon, stickerEmoji: sticker.emoji,
+                                  createdTime: Date(), clientRefId: ref)
         case .voice(let data, let duration):
             pending = ChatMessage(messageId: "local-\(ref)", threadId: threadId, ndcId: ndcId, author: me, content: nil,
                                   type: 2, mediaType: 110, mediaURL: Self.writeLocal(data, ref: ref, ext: "m4a"), duration: duration,

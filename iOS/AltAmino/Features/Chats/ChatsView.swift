@@ -245,7 +245,7 @@ struct ChatRow: View {
         case 100: body = "[Image]"
         case 103: body = "[Video]"
         case 110: body = "[Voice note]"
-        case 113: body = "[Sticker]"
+        case 113: body = last.stickerEmoji ?? "[Sticker]"
         default: body = AltMark.plain(last.content ?? "")
         }
         if thread.kind != .privateChat, let name = thread.lastMessageAuthorName, last.uid != me {

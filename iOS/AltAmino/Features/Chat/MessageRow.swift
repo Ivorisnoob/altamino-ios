@@ -127,7 +127,10 @@ struct MessageRow: View {
     @ViewBuilder private var content: some View {
         let message = model.message
         let side: Edge.Set = model.isMine ? .trailing : .leading
-        if let sticker = message.stickerURL, sticker.scheme?.hasPrefix("http") == true || sticker.isFileURL {
+        if let emoji = message.stickerEmoji {
+            EmojiStickerView(emoji: emoji, size: 120)
+                .padding(side, BubbleShape.tailWidth)
+        } else if let sticker = message.stickerURL, sticker.scheme?.hasPrefix("http") == true || sticker.isFileURL {
             AnimatedImage(url: sticker)
                 .frame(width: 120, height: 120)
                 .padding(side, BubbleShape.tailWidth)
@@ -206,7 +209,8 @@ struct ReplyQuote: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text((reply.nickname ?? "Member") + ":")
                     .font(.system(size: 12, weight: .heavy).smallCaps())
-                Text(reply.content?.isEmpty == false ? AltMark.plain(reply.content!) : (reply.mediaURL != nil ? "[Image]" : ""))
+                Text(reply.content?.isEmpty == false ? AltMark.plain(reply.content!)
+                     : reply.stickerEmoji ?? (reply.mediaType == 113 ? "[Sticker]" : reply.mediaURL != nil ? "[Image]" : ""))
                     .font(.system(size: 13))
                     .lineLimit(1)
                     .opacity(0.8)

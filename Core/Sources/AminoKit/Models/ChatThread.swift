@@ -100,8 +100,10 @@ public struct MessageSummary: Sendable, Hashable, Decodable {
     public var type: Int
     public var mediaType: Int
     public var createdTime: Date?
+    public var stickerEmoji: String?
 
     public init(_ message: ChatMessage) {
+        stickerEmoji = message.stickerEmoji
         messageId = message.messageId
         uid = message.uid
         content = message.content
@@ -118,5 +120,6 @@ public struct MessageSummary: Sendable, Hashable, Decodable {
         type = c.int("type") ?? 0
         mediaType = c.int("mediaType") ?? 0
         createdTime = c.date("createdTime")
+        stickerEmoji = mediaType == 113 ? EmojiSticker.emoji(from: c.string("mediaValue")) : nil
     }
 }

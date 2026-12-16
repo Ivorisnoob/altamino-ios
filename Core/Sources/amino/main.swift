@@ -59,7 +59,7 @@ func line(_ message: ChatMessage) -> String {
     switch (message.type, message.mediaType) {
     case (0, 0): body = message.content ?? ""
     case (_, 100): body = "[image]"
-    case (_, 113), (3, _): body = "[sticker]"
+    case (_, 113), (3, _): body = message.stickerEmoji.map { "[emoji sticker \($0)]" } ?? "[sticker]"
     case (_, 110): body = "[voice note]"
     default: body = "[type \(message.type)] \(message.content ?? "")"
     }

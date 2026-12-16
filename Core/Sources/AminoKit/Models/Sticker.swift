@@ -42,6 +42,46 @@ public struct Sticker: Sendable, Hashable, Identifiable, Decodable {
     }
 }
 
+extension Sticker {
+    /// One of Amino's free emoji stickers.
+    public init(emoji: String) {
+        stickerId = EmojiSticker.stickerId(for: emoji)
+        name = emoji
+        icon = nil
+        smallIcon = nil
+    }
+
+    /// The emoji when this is an emoji sticker.
+    public var emoji: String? { EmojiSticker.emoji(from: stickerId) }
+}
+
+/// Amino's built-in emoji stickers, free for everyone: the id is "e/" followed by the emoji's
+/// UTF-8 bytes in hex ("e/f09f98a7" is 😧), and messages carry "ndcsticker://e/…" as their media.
+public enum EmojiSticker {
+    public static func stickerId(for emoji: String) -> String {
+        "e/" + emoji.utf8.map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The emoji behind "e/…" or "ndcsticker://e/…". The server writes "e/e/…" for emoji longer
+    /// than four bytes, so a repeated prefix is accepted.
+    public static func emoji(from value: String?) -> String? {
+        guard var rest = value?.lowercased() else { return nil }
+        if rest.hasPrefix("ndcsticker://") { rest.removeFirst("ndcsticker://".count) }
+        guard rest.hasPrefix("e/") else { return nil }
+        while rest.hasPrefix("e/") { rest.removeFirst(2) }
+        guard !rest.isEmpty, rest.count <= 64, rest.count.isMultiple(of: 2) else { return nil }
+        var bytes: [UInt8] = []
+        var index = rest.startIndex
+        while index < rest.endIndex {
+            let next = rest.index(index, offsetBy: 2)
+            guard let byte = UInt8(rest[index..<next], radix: 16) else { return nil }
+            bytes.append(byte)
+            index = next
+        }
+        return String(bytes: bytes, encoding: .utf8)
+    }
+}
+
 /// Something to send in a chat.
 public enum OutgoingContent: Sendable, Hashable {
     case text(String)

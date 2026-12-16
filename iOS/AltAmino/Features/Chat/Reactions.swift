@@ -17,10 +17,10 @@ struct ReactionPills: View {
             ForEach(reactions) { reaction in
                 Button { onTap(reaction) } label: {
                     HStack(spacing: 3) {
-                        if reaction.kind == "sticker", let icon = reaction.icon {
+                        if let emoji = reaction.emoji {
+                            Text(emoji).font(.system(size: 13))
+                        } else if let icon = reaction.icon {
                             RemoteImage(url: icon, maxPixel: 60, mode: .fit).frame(width: 16, height: 16)
-                        } else {
-                            Text(reaction.value).font(.system(size: 13))
                         }
                         if reaction.count > 1 {
                             Text("\(reaction.count)").font(.system(size: 12, weight: .bold).monospacedDigit())

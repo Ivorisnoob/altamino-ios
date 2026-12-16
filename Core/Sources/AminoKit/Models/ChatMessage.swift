@@ -16,6 +16,8 @@ public struct ChatMessage: Sendable, Hashable, Identifiable, Decodable {
     /// The sender's own id for the message, echoed back so a client can match its pending copy.
     public var clientRefId: Int?
     public var stickerURL: URL?
+    /// Set for Amino's free emoji stickers, which have no picture to download.
+    public var stickerEmoji: String?
     public var replyTo: ReplyPreview?
     public var isHidden: Bool
     /// Emoji and sticker reactions, one entry per distinct reaction.
@@ -47,6 +49,9 @@ public struct ChatMessage: Sendable, Hashable, Identifiable, Decodable {
         public var isMine: Bool
 
         public var id: String { key }
+
+        /// The emoji to show: an emoji reaction, or an emoji sticker used as a reaction.
+        public var emoji: String? { kind == "emoji" ? value : EmojiSticker.emoji(from: value) }
 
         public init(emoji: String, count: Int, isMine: Bool) {
             key = "emoji:\(emoji)"
@@ -80,9 +85,14 @@ public struct ChatMessage: Sendable, Hashable, Identifiable, Decodable {
         public var nickname: String?
         public var content: String?
         public var mediaURL: URL?
+        public var mediaType: Int
+
+        /// The emoji of a quoted emoji sticker.
+        public var stickerEmoji: String? { mediaType == 113 ? EmojiSticker.emoji(from: mediaURL?.absoluteString) : nil }
 
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: AnyKey.self)
+            mediaType = c.int("mediaType") ?? 0
             messageId = c.nonEmptyString("messageId")
             nickname = c.object("author")?.string("nickname")
             content = c.string("content")
@@ -92,11 +102,12 @@ public struct ChatMessage: Sendable, Hashable, Identifiable, Decodable {
 
     public init(
         messageId: String, threadId: String, ndcId: Int, author: UserProfile?, content: String?,
-        type: Int = 0, mediaType: Int = 0, mediaURL: URL? = nil, stickerURL: URL? = nil, duration: Double? = nil,
-        createdTime: Date, clientRefId: Int?
+        type: Int = 0, mediaType: Int = 0, mediaURL: URL? = nil, stickerURL: URL? = nil, stickerEmoji: String? = nil,
+        duration: Double? = nil, createdTime: Date, clientRefId: Int?
     ) {
         self.mediaURL = mediaURL
         self.stickerURL = stickerURL
+        self.stickerEmoji = stickerEmoji
         self.duration = duration
         reactions = []
         self.messageId = messageId
@@ -132,6 +143,9 @@ public struct ChatMessage: Sendable, Hashable, Identifiable, Decodable {
         let extensions = c.object("extensions")
         let sticker = extensions?.object("sticker")
         stickerURL = sticker?.url("iconV2") ?? sticker?.url("icon") ?? (mediaType == 113 ? mediaURL : nil)
+        stickerEmoji = mediaType == 113
+            ? EmojiSticker.emoji(from: extensions?.string("originalStickerId") ?? sticker?.string("stickerId") ?? mediaURL?.absoluteString)
+            : nil
         replyTo = extensions?.value("replyMessage", ReplyPreview.self)
         reactions = extensions?.list("reactionSummary", of: Reaction.self) ?? []
         duration = extensions?.double("duration")
