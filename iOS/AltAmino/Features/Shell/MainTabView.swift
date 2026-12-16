@@ -26,32 +26,65 @@ struct CommunityRoute: Hashable {
     let community: Community
 }
 
+/// Pushes screens onto the current tab's stack. Every push goes through the stack's path, so
+/// SwiftUI never mixes path pushes with item/isPresented ones (that mix broke Back after See All).
+struct Navigator {
+    var path: Binding<NavigationPath>?
+
+    @MainActor func push<V: Hashable>(_ value: V) {
+        DebugLog.log("nav", "push \(V.self)")
+        path?.wrappedValue.append(value)
+    }
+
+    @MainActor func pop(_ count: Int = 1) {
+        guard let path else { return }
+        path.wrappedValue.removeLast(min(count, path.wrappedValue.count))
+    }
+}
+
+private struct NavigatorKey: EnvironmentKey {
+    nonisolated(unsafe) static let defaultValue = Navigator()
+}
+
+extension EnvironmentValues {
+    var navigator: Navigator {
+        get { self[NavigatorKey.self] }
+        set { self[NavigatorKey.self] = newValue }
+    }
+}
+
 struct MainTabView: View {
     @Environment(ChatInbox.self) private var inbox
     @State private var tab: Tab = .communities
+    @State private var discoverPath = NavigationPath()
+    @State private var communitiesPath = NavigationPath()
+    @State private var chatsPath = NavigationPath()
 
     enum Tab { case discover, communities, chats }
 
     var body: some View {
         TabView(selection: $tab) {
-            NavigationStack {
+            NavigationStack(path: $discoverPath) {
                 DiscoverView()
                     .withAppDestinations()
             }
+            .environment(\.navigator, Navigator(path: $discoverPath))
             .tabItem { Label("Discover", systemImage: "safari.fill") }
             .tag(Tab.discover)
 
-            NavigationStack {
+            NavigationStack(path: $communitiesPath) {
                 CommunitiesView()
                     .withAppDestinations()
             }
+            .environment(\.navigator, Navigator(path: $communitiesPath))
             .tabItem { Label("Communities", systemImage: "square.grid.2x2.fill") }
             .tag(Tab.communities)
 
-            NavigationStack {
+            NavigationStack(path: $chatsPath) {
                 ChatsView()
                     .withAppDestinations()
             }
+            .environment(\.navigator, Navigator(path: $chatsPath))
             .tabItem { Label("Chats", systemImage: "bubble.left.and.bubble.right.fill") }
             .badge(inbox.totalUnread)
             .tag(Tab.chats)
@@ -82,6 +115,9 @@ extension View {
         }
         .navigationDestination(for: ProfileRoute.self) { route in
             ProfileView(route: route)
+        }
+        .navigationDestination(for: ChatSettings.self) { settings in
+            ChatSettingsView(settings: settings)
         }
     }
 }

@@ -42,12 +42,11 @@ private struct ProfileContent: View {
     @Environment(\.dismiss) private var dismiss
     let model: ProfileModel
 
-    @State private var openChat: ChatRoute?
+    @Environment(\.navigator) private var navigator
     @State private var isOpeningChat = false
     @State private var draft = ""
     @State private var isPosting = false
     @State private var confirmSignOut = false
-    @State private var showSettings = false
     @State private var followTick = 0
     @State private var editing = false
     @FocusState private var composing: Bool
@@ -83,8 +82,6 @@ private struct ProfileContent: View {
         .safeAreaInset(edge: .top, spacing: 0) { header }
         .refreshable { await model.load() }
         .task { if model.state == .idle { await model.load() } }
-        .navigationDestination(item: $openChat) { ChatView(route: $0) }
-        .navigationDestination(isPresented: $showSettings) { SettingsView() }
         .sensoryFeedback(.impact(weight: .medium), trigger: followTick)
         .alert("Something went wrong", isPresented: Binding(get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } })) {
             Button("OK", role: .cancel) {}
@@ -146,7 +143,7 @@ private struct ProfileContent: View {
                     Button { UIPasteboard.general.string = aminoId } label: { Label("Copy Amino ID", systemImage: "doc.on.doc") }
                 }
                 if model.isMe {
-                    Button { showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
+                    Button { navigator.push(SettingsRoute()) } label: { Label("Settings", systemImage: "gearshape") }
                     Button(role: .destructive) { confirmSignOut = true } label: { Label("Sign Out", systemImage: "rectangle.portrait.and.arrow.right") }
                 }
             } label: {
@@ -238,7 +235,7 @@ private struct ProfileContent: View {
                 guard !isOpeningChat else { return }
                 isOpeningChat = true
                 Task {
-                    if let thread = await model.privateChat() { openChat = ChatRoute(thread) }
+                    if let thread = await model.privateChat() { navigator.push(ChatRoute(thread)) }
                     isOpeningChat = false
                 }
             } label: {

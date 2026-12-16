@@ -75,6 +75,7 @@ public final class ChatRoom {
         // Show the chat as it was last time while the network catches up.
         if entries.isEmpty, let cached = await session.client.cachedMessages(ndcId: ndcId, threadId: threadId) {
             for message in cached.messages.reversed() { insert(message) }
+            DebugLog.log("chat", "open x\(ndcId) \(threadId.prefix(8)): \(cached.messages.count) cached")
         }
         async let details = try? session.client.chat(ndcId: ndcId, threadId: threadId)
         async let mine: UserProfile? = myProfile == nil ? loadMyProfile() : myProfile
@@ -90,11 +91,13 @@ public final class ChatRoom {
                 hasOlder = page.nextPageToken != nil
             }
             for message in page.messages.reversed() { insert(message) }
+            DebugLog.log("chat", "fresh x\(ndcId) \(threadId.prefix(8)): \(page.messages.count) newest, \(entries.count) shown, hasOlder \(hasOlder)")
             state = .loaded
             scheduleMarkRead()
         } catch is CancellationError {
             state = entries.isEmpty ? .idle : .loaded
         } catch {
+            DebugLog.log("chat", "load failed x\(ndcId) \(threadId.prefix(8)): \(error)")
             state = .failed(.wrap(error))
         }
         if let details = await details { thread = details }
@@ -119,7 +122,9 @@ public final class ChatRoom {
             let fresh = page.messages.reversed().filter { !knownIds.contains($0.messageId) }
             knownIds.formUnion(fresh.map(\.messageId))
             entries.insert(contentsOf: fresh.map { Entry(message: $0, delivery: .sent, id: $0.messageId) }, at: 0)
+            DebugLog.log("chat", "older \(threadId.prefix(8)): +\(fresh.count), hasOlder \(hasOlder)")
         } catch {
+            DebugLog.log("chat", "older failed \(threadId.prefix(8)): \(error)")
             // Leave hasOlder as is; scrolling up again retries.
         }
     }

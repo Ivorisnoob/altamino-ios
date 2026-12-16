@@ -6,7 +6,7 @@ struct ChatsView: View {
     @Environment(ChatInbox.self) private var inbox
     @State private var selection: Selection = .recent
     @State private var newChat = false
-    @State private var openChat: ChatRoute?
+    @Environment(\.navigator) private var navigator
 
     enum Selection: Hashable {
         case recent
@@ -38,10 +38,8 @@ struct ChatsView: View {
         .background(Theme.background)
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $newChat) {
-            NewChatView(ndcId: newChatCommunity) { thread in openChat = ChatRoute(thread) }
-        }
-        .navigationDestination(item: $openChat) { ChatView(route: $0) }
-    }
+            NewChatView(ndcId: newChatCommunity) { thread in navigator.push(ChatRoute(thread)) }
+        }    }
 
     /// New chats start in the community picked on the rail (global for Recent).
     private var newChatCommunity: Int {

@@ -45,6 +45,14 @@ struct SettingsView: View {
                 Text("Pictures load again as you scroll. Your chats and sign-in aren't affected.")
             }
             Section {
+                ShareLink(item: DebugLog.fileURL) {
+                    Label("Share Debug Log", systemImage: "doc.text.magnifyingglass")
+                }
+                Button("Clear Debug Log", role: .destructive) { DebugLog.clear() }
+            } footer: {
+                Text("A record of what the app did (opening chats, loading messages, navigation). Send it when something looks wrong.")
+            }
+            Section {
                 HStack {
                     Text("Version")
                     Spacer()

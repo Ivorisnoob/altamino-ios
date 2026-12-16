@@ -60,6 +60,7 @@ private struct ChatContent: View {
     /// Hidden until the first page is scrolled to the newest message, so it never flashes the top.
     @State private var positioned = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.navigator) private var navigator
     @State private var settings: ChatSettings?
     @State private var stickers: StickerLibrary?
     @FocusState private var inputFocused: Bool
@@ -70,13 +71,24 @@ private struct ChatContent: View {
     var body: some View {
         let rows = ChatLayout.rows(room.entries, me: session.uid, isGroup: isGroup)
         ScrollViewReader { proxy in
+            Group {
+            // The list is only built once there are messages, so it starts at the newest one
+            // instead of being laid out empty and scrolled down afterwards.
+            if room.entries.isEmpty {
+                Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    if room.hasOlder && !room.entries.isEmpty {
+                    if room.hasOlder {
                         ProgressView()
                             .tint(.white)
                             .padding(.vertical, 12)
-                            .onAppear { loadOlder(proxy: proxy, firstId: rows.first?.id) }
+                            // Older messages load only after you scroll up to them yourself, never on open.
+                            .task(id: positioned && !atBottom ? room.entries.count : -1) {
+                                guard positioned, !atBottom else { return }
+                                DebugLog.log("chat", "scrolled to top: loading older")
+                                await room.loadOlder()
+                            }
                     }
                     ForEach(rows) { row in
                         rowView(row).id(row.id)
@@ -87,11 +99,13 @@ private struct ChatContent: View {
                         .onDisappear { atBottom = false }
                 }
             }
+            // Pins the newest message to the bottom, also while older ones are added above.
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
             .opacity(positioned ? 1 : 0)
             .onAppear { positionAtBottom(proxy) }
-            .onChange(of: room.entries.isEmpty) { _, _ in positionAtBottom(proxy) }
+            }
+            }
             .overlay {
                 if room.entries.isEmpty {
                     if let error = room.state.error {
@@ -116,7 +130,8 @@ private struct ChatContent: View {
             .overlay(alignment: .bottomTrailing) {
                 if !atBottom && positioned {
                     Button {
-                        withAnimation(.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
+                        DebugLog.log("chat", "jump to newest (unseen \(unseen))")
+                        scrollToNewest(proxy)
                     } label: {
                         Image(systemName: "chevron.down")
                             .font(.system(size: 16, weight: .bold))
@@ -146,7 +161,9 @@ private struct ChatContent: View {
             }
             .safeAreaInset(edge: .top, spacing: 0) {
                 ChatHeader(title: title, onBack: { dismiss() }, onSettings: room.thread == nil ? nil : {
-                    settings = ChatSettings(session: session, room: room)
+                    let screen = ChatSettings(session: session, room: room)
+                    settings = screen
+                    navigator.push(screen)
                 })
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -171,23 +188,32 @@ private struct ChatContent: View {
             if room.state == .idle { await room.load() }
         }
         .toolbar(.hidden, for: .navigationBar)
-        .navigationDestination(item: $settings) { ChatSettingsView(settings: $0) }
         .onChange(of: settings?.hasLeft) { _, left in
             // Leaving closes the settings and the chat together.
-            if left == true { settings = nil; dismiss() }
+            if left == true { settings = nil; navigator.pop(2) }
         }
         .sensoryFeedback(.impact(weight: .light), trigger: sentCount)
     }
 
-    /// Jumps to the newest message once there is something to show, then reveals the list.
+    /// Makes sure the list sits on the newest message, then reveals it.
     private func positionAtBottom(_ proxy: ScrollViewProxy) {
-        guard !positioned, !room.entries.isEmpty else { return }
+        guard !positioned else { return }
         Task { @MainActor in
             proxy.scrollTo("bottom", anchor: .bottom)
             // Lazy rows settle their heights over a frame or two; land again once they have.
-            try? await Task.sleep(for: .milliseconds(60))
+            try? await Task.sleep(for: .milliseconds(80))
             proxy.scrollTo("bottom", anchor: .bottom)
+            DebugLog.log("chat", "opened at newest, \(room.entries.count) messages")
             withAnimation(.easeOut(duration: 0.15)) { positioned = true }
+        }
+    }
+
+    /// Animated jumps across lazy rows can land short of the end, so it lands again afterwards.
+    private func scrollToNewest(_ proxy: ScrollViewProxy) {
+        withAnimation(.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            proxy.scrollTo("bottom", anchor: .bottom)
         }
     }
 
@@ -250,13 +276,6 @@ private struct ChatContent: View {
         Task { await room.send(text, replyTo: reply) }
     }
 
-    private func loadOlder(proxy: ScrollViewProxy, firstId: String?) {
-        Task {
-            await room.loadOlder()
-            // Keep the message that was at the top where it was.
-            if let firstId { proxy.scrollTo(firstId, anchor: .top) }
-        }
-    }
 }
 
 /// Shown instead of the message bar in a public chat you haven't joined.

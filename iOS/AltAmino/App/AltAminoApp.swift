@@ -40,6 +40,8 @@ struct RootView: View {
         .animation(.easeInOut(duration: 0.3), value: session.phase)
         .task {
             BubbleSkins.shared.client = session.client
+            let info = Bundle.main.infoDictionary
+            DebugLog.log("app", "launch \(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?")), iOS \(UIDevice.current.systemVersion)")
             await session.start()
         }
         .onChange(of: session.phase, initial: true) { _, phase in
