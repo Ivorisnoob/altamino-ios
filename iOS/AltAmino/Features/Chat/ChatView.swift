@@ -72,6 +72,8 @@ private struct ChatContent: View {
     @State private var highlighted: String?
     @State private var search: ChatSearch?
     @State private var viewingPack: StickerPackRoute?
+    /// A short note at the top ("Added to My Stickers").
+    @State private var toast: String?
     /// Hidden until the first page is scrolled to the newest message, so it never flashes the top.
     @State private var positioned = false
     @Environment(\.dismiss) private var dismiss
@@ -204,6 +206,7 @@ private struct ChatContent: View {
                     onTyping: { room.userIsTyping() },
                     onSendText: send,
                     onSend: send,
+                    onNotice: { toast = $0 },
                     liveRoom: room.live.isLive || live.isIn(threadId: room.threadId) ? room : nil
                 )
                 }
@@ -218,6 +221,8 @@ private struct ChatContent: View {
             if draft.isEmpty, let saved = Drafts.load(chatDraftKey) { draft = saved.text }
             if stickers == nil { stickers = StickerLibrary(session: session, ndcId: room.ndcId) }
             if room.state == .idle { await room.load() }
+            // Knows about My Stickers before the first long-press.
+            await stickers?.load()
         }
         // A half-written message is still there when you come back.
         .task(id: draft) {
@@ -225,6 +230,7 @@ private struct ChatContent: View {
             guard !Task.isCancelled, editing == nil else { return }
             Drafts.save(Draft(text: draft), key: chatDraftKey)
         }
+        .toast($toast, topPadding: 58)
         .alert("Couldn't edit", isPresented: Binding(get: { editError != nil }, set: { if !$0 { editError = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(editError ?? "") }
@@ -318,11 +324,25 @@ private struct ChatContent: View {
                 onViewStickerPack: {
                     DebugLog.log("chat", "sticker pack \($0)")
                     viewingPack = StickerPackRoute(collectionId: $0)
-                }
+                },
+                onSaveSticker: stickers?.myStickers != nil ? { url, name in saveSticker(url, name: name) } : nil
             )
         }
     }
 
+
+    private func saveSticker(_ url: URL, name: String?) {
+        guard let stickers else { return }
+        if stickers.isInMyStickers(url) { toast = "Already in My Stickers"; return }
+        Task {
+            do {
+                try await stickers.saveToMyStickers(url, name: name)
+                toast = "Added to My Stickers"
+            } catch {
+                toast = StickerError.saving(error)
+            }
+        }
+    }
 
     private func send(_ content: OutgoingContent) {
         let reply = replyingTo
@@ -565,6 +585,7 @@ struct ChatInputBar: View {
     let onTyping: () -> Void
     let onSendText: () -> Void
     let onSend: (OutgoingContent) -> Void
+    var onNotice: (String) -> Void = { _ in }
     /// The chat, while it has a voice chat: its buttons join the bar and replace voice notes.
     var liveRoom: ChatRoom? = nil
 
@@ -610,9 +631,7 @@ struct ChatInputBar: View {
                 composeBar
             }
             if showStickers {
-                StickerPanel(library: stickers) { sticker in
-                    onSend(.sticker(sticker))
-                }
+                StickerPanel(library: stickers, onPick: { onSend(.sticker($0)) }, onNotice: onNotice)
                 .frame(height: 260)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }

@@ -30,6 +30,8 @@ public struct Post: Sendable, Hashable, Identifiable, Decodable {
     public var keywords: [String]
     /// Wiki only: the entry's background colour (#RRGGBB).
     public var backgroundColor: String?
+    /// Coins people gave the post ("props").
+    public var tip: TipInfo
 
     public var id: String { postId }
     public var isWiki: Bool { kind == .wiki }
@@ -61,9 +63,60 @@ public struct Post: Sendable, Hashable, Identifiable, Decodable {
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         let style = extensions?.object("style")
         backgroundColor = style?.nonEmptyString("backgroundColor")
+        tip = c.value("tipInfo", TipInfo.self) ?? TipInfo()
         cover = style?.media("coverMediaList").first { $0.url != nil }?.url
             ?? c.object("metadata")?.url("coverImage")
             ?? media.first { $0.isImage && $0.url != nil }?.url
+    }
+}
+
+/// Props on a post: how many coins it got, from how many people, and what you can give.
+public struct TipInfo: Sendable, Hashable, Decodable {
+    public var coins: Int = 0
+    public var tippersCount = 0
+    public var isTippable = true
+    public var minCoins = 1
+    public var maxCoins = 500
+    /// The amounts offered as one-tap choices.
+    public var presets: [Int] = [2, 10, 50]
+
+    public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: AnyKey.self)
+        coins = Int((c.double("tippedCoins") ?? 0).rounded())
+        tippersCount = c.int("tippersCount") ?? 0
+        isTippable = c.bool("tippable") ?? true
+        minCoins = max(1, c.int("tipMinCoin") ?? 1)
+        maxCoins = max(minCoins, c.int("tipMaxCoin") ?? 500)
+        let options = c.list("tipOptionList", of: TipOption.self).compactMap(\.value).filter { $0 >= minCoins && $0 <= maxCoins }
+        if !options.isEmpty { presets = options }
+    }
+
+    private struct TipOption: Decodable {
+        var value: Int?
+        init(from decoder: Decoder) throws {
+            value = try decoder.container(keyedBy: AnyKey.self).int("value")
+        }
+    }
+}
+
+/// Someone who gave a post props, and how much in all.
+public struct Tipper: Sendable, Hashable, Identifiable, Decodable {
+    public var user: UserProfile
+    public var coins: Int
+    public var lastTipped: Date?
+
+    public var id: String { user.uid }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: AnyKey.self)
+        guard let user = c.value("tipper", UserProfile.self) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "tip without tipper"))
+        }
+        self.user = user
+        coins = Int((c.double("totalTippedCoins") ?? 0).rounded())
+        lastTipped = c.date("lastTippedTime")
     }
 }
 

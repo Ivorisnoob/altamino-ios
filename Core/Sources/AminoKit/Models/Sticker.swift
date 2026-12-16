@@ -14,8 +14,22 @@ public struct StickerCollection: Sendable, Hashable, Identifiable, Decodable {
     public var isOwned: Bool
     /// Shown in your sticker panel.
     public var isActivated: Bool
+    /// Who made it ("uid" in the answer).
+    public var creatorId: String?
+    /// 1 the global store, 2 your own My Stickers, 3 a pack made in a community.
+    public var collectionType: Int
+    /// A community pack the leaders approved: every member can add it.
+    public var isShared: Bool
+    public var summary: String
+    /// The community it was made in (0 for global packs).
+    public var ndcId: Int
 
     public var id: String { collectionId }
+
+    /// Your own My Stickers pack, where saved stickers go (an Amino+ perk on AltAmino).
+    public var isMyStickers: Bool { collectionType == 2 && collectionId.hasPrefix("personal-") }
+    /// The packs you can change: ones you made, and My Stickers.
+    public func isMade(by uid: String?) -> Bool { uid != nil && creatorId == uid }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: AnyKey.self)
@@ -37,10 +51,15 @@ public struct StickerCollection: Sendable, Hashable, Identifiable, Decodable {
         // Packs in your panel come back without these, but they're yours and on.
         isOwned = c.object("ownershipInfo") != nil || restriction == nil
         isActivated = c.bool("isActivated") ?? true
+        creatorId = c.nonEmptyString("uid") ?? c.nonEmptyString("creatorId") ?? c.object("author")?.nonEmptyString("uid")
+        collectionType = c.int("collectionType") ?? 1
+        isShared = c.bool("isShared") ?? false
+        summary = c.string("description") ?? ""
+        ndcId = c.int("ndcId") ?? 0
     }
 }
 
-public struct Sticker: Sendable, Hashable, Identifiable, Decodable {
+public struct Sticker: Sendable, Hashable, Identifiable, Codable {
     public let stickerId: String
     public var name: String?
     public var icon: URL?
@@ -58,6 +77,15 @@ public struct Sticker: Sendable, Hashable, Identifiable, Decodable {
         // ndcsticker:// links are Amino's built-in packs, which this app can't draw.
         icon = [c.url("iconV2"), c.url("icon")].compactMap { $0 }.first { $0.scheme?.hasPrefix("http") == true }
         smallIcon = [c.url("smallIconV2"), c.url("smallIcon"), c.url("mediumIcon")].compactMap { $0 }.first { $0.scheme?.hasPrefix("http") == true } ?? icon
+    }
+
+    /// Written in the server's own keys, so a kept copy (recent stickers) reads back the same way.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: AnyKey.self)
+        try c.encode(stickerId, forKey: AnyKey("stickerId"))
+        try c.encodeIfPresent(name, forKey: AnyKey("name"))
+        try c.encodeIfPresent(icon?.absoluteString, forKey: AnyKey("icon"))
+        try c.encodeIfPresent(smallIcon?.absoluteString, forKey: AnyKey("smallIcon"))
     }
 }
 

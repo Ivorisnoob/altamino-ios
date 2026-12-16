@@ -14,11 +14,21 @@ struct MessageRow: View {
     /// Set for your own text messages.
     var onEdit: (() -> Void)?
     var onViewStickerPack: (String) -> Void = { _ in }
+    /// Saves a sticker or photo into My Stickers; nil when the account doesn't have it.
+    var onSaveSticker: ((URL, String?) -> Void)? = nil
 
     private let avatarSize: CGFloat = 36
     @State private var showFailureActions = false
     @State private var viewingImage: URL?
     @State private var confirmDelete = false
+
+    /// A sticker's picture, or a photo, that can go into My Stickers.
+    private var savablePicture: URL? {
+        let message = model.message
+        let url = message.mediaType == 113 ? message.stickerURL : message.mediaType == 100 ? message.mediaURL : nil
+        guard let url, url.scheme == "https" else { return nil }
+        return url
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -71,6 +81,9 @@ struct MessageRow: View {
             }
             if let pack = model.message.stickerCollectionId {
                 Button { onViewStickerPack(pack) } label: { Label("View Sticker Pack", systemImage: "square.grid.2x2") }
+            }
+            if let onSaveSticker, let picture = savablePicture {
+                Button { onSaveSticker(picture, nil) } label: { Label("Add to My Stickers", systemImage: "star") }
             }
             if model.isMine, model.entry.delivery == .sent {
                 Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }

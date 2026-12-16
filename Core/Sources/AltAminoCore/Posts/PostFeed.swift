@@ -79,8 +79,14 @@ public final class PostModel {
     public private(set) var commentsState: LoadState = .idle
     public private(set) var canLoadMoreComments = true
     public var actionError: AminoError?
+    /// Who gave the post props, most coins first.
+    public private(set) var tippers: [Tipper] = []
+    public private(set) var tippersState: LoadState = .idle
     @ObservationIgnored private let session: AminoSession
     private static let pageSize = 25
+
+    /// Your own post: you can't give it props.
+    public var isMine: Bool { post.author?.uid != nil && post.author?.uid == session.uid }
 
     public init(session: AminoSession, post: Post) {
         self.session = session
@@ -120,6 +126,26 @@ public final class PostModel {
         } catch {
             post = before
             actionError = .wrap(error)
+        }
+    }
+
+    /// Gives the post props. Throws so the sheet can say why (not enough coins, too many tips).
+    public func tip(_ coins: Int) async throws {
+        let tip = try await session.client.tip(coins, post: post, transactionId: UUID().uuidString)
+        post.tip = tip
+        async let wallet: Void = session.refreshWallet()
+        async let list: Void = loadTippers()
+        _ = await (wallet, list)
+    }
+
+    public func loadTippers() async {
+        guard !tippersState.isLoading else { return }
+        tippersState = .loading
+        do {
+            tippers = try await session.client.tippers(of: post)
+            tippersState = .loaded
+        } catch {
+            tippersState = .failed(.wrap(error))
         }
     }
 

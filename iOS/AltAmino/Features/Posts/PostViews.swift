@@ -48,6 +48,14 @@ struct PostRow: View {
                     .foregroundStyle(post.isLiked ? Theme.unreadRed : Theme.secondaryText)
                 Label("\(post.commentsCount)", systemImage: "bubble.right")
                     .foregroundStyle(Theme.secondaryText)
+                if post.tip.coins > 0 {
+                    HStack(spacing: 4) {
+                        CoinIcon(size: 14)
+                        Text(post.tip.coins.formatted())
+                    }
+                    .foregroundStyle(Theme.secondaryText)
+                    .accessibilityLabel("\(post.tip.coins) coins in props")
+                }
             }
             .font(.system(size: 13, weight: .semibold))
             .labelStyle(TightLabelStyle())
@@ -85,6 +93,7 @@ private struct PostDetailContent: View {
     @State private var draft = ""
     @State private var isSending = false
     @State private var viewingImage: URL?
+    @State private var showsProps = false
     @FocusState private var composing: Bool
 
     private var post: Post { model.post }
@@ -131,6 +140,10 @@ private struct PostDetailContent: View {
                     .buttonStyle(.plain)
                     .sensoryFeedback(.impact(weight: .light), trigger: post.isLiked)
                     Label("\(post.commentsCount)", systemImage: "bubble.right")
+                    Spacer(minLength: 0)
+                    if post.tip.isTippable || post.tip.coins > 0 {
+                        PropsButton(tip: post.tip) { showsProps = true }
+                    }
                 }
                 .font(.system(size: 16, weight: .bold))
                 .labelStyle(TightLabelStyle())
@@ -164,6 +177,7 @@ private struct PostDetailContent: View {
         .task { await model.load() }
         .refreshable { await model.load() }
         .fullScreenCover(item: $viewingImage) { ImageViewer(url: $0) }
+        .sheet(isPresented: $showsProps) { PropsSheet(model: model) }
         .alert("Something went wrong", isPresented: Binding(get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(model.actionError?.message ?? "") }
