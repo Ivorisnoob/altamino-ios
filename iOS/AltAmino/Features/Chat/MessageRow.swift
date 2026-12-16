@@ -232,8 +232,9 @@ private struct BubbleStack: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = width(subviews, offered: proposal.width)
-        let heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
-        return CGSize(width: width, height: heights.reduce(0, +) + spacing * CGFloat(max(0, subviews.count - 1)))
+        // Lines with nothing to show yet (a link card still loading) take no space or gap.
+        let heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }.filter { $0 > 0 }
+        return CGSize(width: width, height: heights.reduce(0, +) + spacing * CGFloat(max(0, heights.count - 1)))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -241,7 +242,8 @@ private struct BubbleStack: Layout {
         for view in subviews {
             let size = ProposedViewSize(width: bounds.width, height: nil)
             view.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading, proposal: size)
-            y += view.sizeThatFits(size).height + spacing
+            let height = view.sizeThatFits(size).height
+            if height > 0 { y += height + spacing }
         }
     }
 }

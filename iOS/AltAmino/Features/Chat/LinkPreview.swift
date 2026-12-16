@@ -36,6 +36,7 @@ final class LinkPreviews {
         let result = await task.value
         running[url] = nil
         done[url] = result
+        DebugLog.log("link", result == nil ? "no preview for \(url.absoluteString)" : "preview \(url.host ?? url.absoluteString)")
         return result
     }
 
@@ -110,7 +111,8 @@ struct LinkPreviewCard: View {
     }
 
     var body: some View {
-        Group {
+        // A ZStack, not a Group: an empty Group has no view to hang the task on, so it never ran.
+        ZStack {
             if let preview { card(preview).transition(.opacity) }
         }
         .task(id: url) {
