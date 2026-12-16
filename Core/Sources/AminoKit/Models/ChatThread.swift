@@ -36,8 +36,10 @@ public struct ChatThread: Sendable, Hashable, Identifiable, Decodable {
     /// The live session the server last recorded for the chat. It can be stale: entering the chat
     /// over the websocket gives the real state.
     public var liveKind: LiveKind
-    /// Listeners must ask a host before they can speak (the server's vvChatJoinType 2 or 3).
-    public var speakersNeedApproval: Bool
+    /// Who may go on stage in the chat's voice chats (the server's vvChatJoinType).
+    public var stageAccess: StageAccess
+    /// Listeners must ask a host before they can speak.
+    public var speakersNeedApproval: Bool { stageAccess != .open }
 
     public var id: String { threadId }
 
@@ -83,7 +85,7 @@ public struct ChatThread: Sendable, Hashable, Identifiable, Decodable {
         isPinned = c.bool("isPinned") ?? false
         isViewOnly = c.object("extensions")?.bool("viewOnly") ?? false
         liveKind = c.object("extensions")?.int("channelType").flatMap(LiveKind.init(rawValue:)) ?? .none
-        speakersNeedApproval = [2, 3].contains(c.object("extensions")?.int("vvChatJoinType") ?? 1)
+        stageAccess = StageAccess(rawValue: c.object("extensions")?.int("vvChatJoinType") ?? 1) ?? .open
         if let uid = lastMessage?.uid {
             lastMessageAuthorName = membersSummary.first { $0.uid == uid }?.nickname
                 ?? (host?.uid == uid ? host?.nickname : nil)

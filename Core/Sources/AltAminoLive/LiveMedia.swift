@@ -1,3 +1,4 @@
+import AminoKit
 import Foundation
 import LiveKit
 
@@ -23,6 +24,13 @@ final class LiveMedia {
     /// AltAmino's media server (the ios-xp tweak's default; rtc.altamino.top doesn't answer).
     static let serverURL = "wss://rtc.kioraa.xyz"
 
+    /// LiveKit's own log lines go to the app's debug log, so failures on a phone can be read back.
+    private static let logging: Void = LiveKitSDK.setLogger(DebugLogBridge())
+
+    init() {
+        _ = Self.logging
+    }
+
     var onEvent: (@MainActor (Event) -> Void)?
     private var room: Room?
     private var observer: Observer?
@@ -36,6 +44,22 @@ final class LiveMedia {
     var remoteIdentities: [String] { room?.remoteParticipants.values.compactMap { $0.identity?.stringValue } ?? [] }
     /// Your mic's level right now (0...1).
     var localLevel: Float { room?.localParticipant.audioLevel ?? 0 }
+
+    /// Sound from the loudspeaker (true) or the earpiece.
+    var prefersSpeaker: Bool {
+        get {
+            #if os(iOS)
+            AudioManager.shared.isSpeakerOutputPreferred
+            #else
+            true
+            #endif
+        }
+        set {
+            #if os(iOS)
+            AudioManager.shared.isSpeakerOutputPreferred = newValue
+            #endif
+        }
+    }
 
     /// How loud your mic is sent (0...1).
     var micVolume: Float {
@@ -61,7 +85,13 @@ final class LiveMedia {
         self.room = room
         self.observer = observer
         applied.removeAll()
-        try await room.connect(url: Self.serverURL, token: token, connectOptions: ConnectOptions(autoSubscribe: true))
+        do {
+            try await room.connect(url: Self.serverURL, token: token, connectOptions: ConnectOptions(autoSubscribe: true))
+        } catch {
+            if self.room === room { self.room = nil; self.observer = nil }
+            DebugLog.log("live", "media connect failed: \(error)")
+            throw AminoError(.network(.cannotConnectToHost), message: "Couldn't connect to the voice chat's audio. Check your connection and try again.")
+        }
         guard self.room === room else {
             await room.disconnect()
             throw CancellationError()
@@ -102,6 +132,15 @@ final class LiveMedia {
     func trackArrived(_ identity: String) {
         applied[identity] = nil
         apply(identity)
+    }
+}
+
+/// Sends LiveKit's info, warning and error lines to the debug log.
+private struct DebugLogBridge: LiveKit.Logger {
+    func log(_ message: @autoclosure () -> CustomStringConvertible, _ level: LogLevel, source: @autoclosure () -> String?,
+             file: StaticString, type: Any.Type, function: StaticString, line: UInt, metaData: ScopedMetadataContainer) {
+        guard level >= .info else { return }
+        DebugLog.log("livekit", "\(level) \(type): \(message())")
     }
 }
 

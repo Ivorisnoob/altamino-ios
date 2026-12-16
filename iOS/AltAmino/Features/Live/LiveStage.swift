@@ -2,310 +2,290 @@ import AltAminoCore
 import AltAminoLive
 import SwiftUI
 
-/// Amino's green "GO LIVE ▶" (or "JOIN LIVE") under the chat title, hanging over the messages.
-/// Organizers start a voice chat with it; anyone in the chat joins a running one.
-struct LiveEntryPill: View {
+/// Amino's green "GO LIVE ▶" under the chat title, hanging over the messages. Shown to
+/// organizers while nothing is live; joining a running voice chat is in the message bar.
+struct GoLivePill: View {
     @Environment(AminoSession.self) private var session
     @Environment(LiveCenter.self) private var live
     let room: ChatRoom
     let thread: ChatThread?
-
     @State private var choosing = false
-    @State private var confirmSwitch = false
-    @State private var isBusy = false
-    @State private var error: String?
 
     var body: some View {
         Group {
-            if let thread, thread.isMember, !live.isIn(threadId: room.threadId) {
-                if room.live.isLive {
-                    pill(joinLabel(room.live), live: true) { join(thread) }
-                } else if thread.isOrganizer(session.uid) {
-                    pill(Text("GO LIVE"), live: false) { choosing = true }
+            if let thread, thread.isMember, thread.isOrganizer(session.uid), !room.live.isLive, !live.isIn(threadId: room.threadId) {
+                Button { choosing = true } label: {
+                    HStack(spacing: 6) {
+                        Text("GO LIVE").font(.system(size: 14, weight: .heavy))
+                        if live.isJoining {
+                            ProgressView().controlSize(.mini).tint(.white)
+                        } else {
+                            Image(systemName: "play.fill").font(.system(size: 10, weight: .black))
+                        }
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .frame(height: 28)
+                    .background(Color(hex: "#1E8A6C"), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color(hex: "#7BE8C8").opacity(0.8), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
                 }
+                .buttonStyle(PressableStyle())
+                .disabled(live.isJoining)
+                .padding(.leading, 14)
+                .padding(.top, 6)
+                .transition(.scale(scale: 0.8, anchor: .leading).combined(with: .opacity))
+                .accessibilityLabel("Start a voice chat")
             }
         }
         .animation(.snappy, value: room.live.isLive)
         .confirmationDialog("Go Live", isPresented: $choosing, titleVisibility: .visible) {
-            Button("Start a Voice Chat") { if let thread { start(thread) } }
+            Button("Start a Voice Chat") {
+                guard let thread = room.thread ?? thread else { return }
+                Task { await live.enter(thread, starting: true) }
+            }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Everyone in this chat can join and listen.")
         }
-        .confirmationDialog("Leave your other voice chat?", isPresented: $confirmSwitch, titleVisibility: .visible) {
-            Button("Leave and Join") { if let thread { join(thread, confirmed: true) } }
-            Button("Cancel", role: .cancel) {}
-        }
-        .alert("Voice chat", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: { Text(error ?? "") }
-    }
-
-    private func joinLabel(_ status: LiveBoard.Status) -> Text {
-        let count = status.members.count
-        return Text("JOIN LIVE") + Text(count > 0 ? "  \(count)" : "").foregroundColor(.white.opacity(0.75))
-    }
-
-    private func pill(_ label: Text, live isLive: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                if isLive { LiveDot() }
-                label.font(.system(size: 14, weight: .heavy))
-                if isBusy {
-                    ProgressView().controlSize(.mini).tint(.white)
-                } else {
-                    Image(systemName: "play.fill").font(.system(size: 10, weight: .black))
-                }
-            }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 10)
-            .frame(height: 28)
-            .background(Color(hex: "#1E8A6C"), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color(hex: "#7BE8C8").opacity(0.8), lineWidth: 1))
-            .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
-        }
-        .buttonStyle(PressableStyle())
-        .disabled(isBusy)
-        .padding(.leading, 14)
-        .padding(.top, 6)
-        .transition(.scale(scale: 0.8, anchor: .leading).combined(with: .opacity))
-        .accessibilityLabel(isLive ? "Join the voice chat" : "Start a voice chat")
-    }
-
-    private func start(_ thread: ChatThread) {
-        run { try await live.start(.voice, in: room.thread ?? thread) }
-    }
-
-    private func join(_ thread: ChatThread, confirmed: Bool = false) {
-        if !confirmed, live.call != nil {
-            confirmSwitch = true
-            return
-        }
-        run { try await live.join(room.thread ?? thread) }
-    }
-
-    private func run(_ work: @escaping () async throws -> Void) {
-        isBusy = true
-        Task {
-            do { try await work() } catch { self.error = AminoError.wrap(error).message }
-            isBusy = false
-        }
     }
 }
 
-/// The live session docked under the chat header while you're in it: who's on stage (with a ring
-/// that grows as they talk), how many listen, and your controls.
-struct LiveStage: View {
-    let call: LiveCall
-    @State private var collapsed = false
+/// Amino's live stage over the top of the chat while a voice chat runs (joined or not): the host
+/// on the left with everyone else in a strip beside them, and six seats for the other speakers.
+struct LiveStageView: View {
+    @Environment(AminoSession.self) private var session
+    @Environment(LiveCenter.self) private var live
+    let room: ChatRoom
+    let thread: ChatThread?
+    var showsSeats = true
+
     @State private var person: LiveMember?
-    @State private var showListeners = false
-    @State private var showAudio = false
     @State private var showRequests = false
-    @State private var confirmLeave = false
+    @State private var showInvite = false
+    @State private var showEveryone = false
+
+    static let seatCount = 6
+
+    private var call: LiveCall? {
+        guard let call = live.call, call.threadId == room.threadId, !call.isEnded else { return nil }
+        return call
+    }
+    private var status: LiveBoard.Status { room.live }
+    /// The chat's host when they're on stage, else whoever is first (the one who started it).
+    private var host: LiveMember? {
+        status.speakers.first { $0.uid == (room.thread ?? thread)?.host?.uid } ?? status.speakers.first
+    }
+    private var seated: [LiveMember] { status.speakers.filter { $0.uid != host?.uid } }
 
     var body: some View {
-        VStack(spacing: 10) {
-            header
-            if !collapsed {
-                speakers
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+        VStack(spacing: 12) {
+            HStack(alignment: .top, spacing: 10) {
+                hostSeat
+                strip
             }
-            controls
+            if showsSeats {
+                seats.transition(.opacity)
+            }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 10)
         .padding(.top, 8)
-        .padding(.bottom, 10)
-        .background(.ultraThinMaterial.opacity(0.92))
-        .background(Color.black.opacity(0.25))
-        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 18, bottomTrailingRadius: 18, style: .continuous))
-        .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
-        .animation(.snappy, value: collapsed)
-        .animation(.snappy, value: call.speakers.map(\.uid))
+        .padding(.bottom, 6)
+        .animation(.snappy, value: status.members.map(\.uid))
         .sheet(item: $person) { member in
-            LiveMemberSheet(call: call, member: member)
+            LiveMemberCard(room: room, member: member)
         }
-        .sheet(isPresented: $showListeners) { LiveListenersSheet(call: call) }
-        .sheet(isPresented: $showAudio) { LiveAudioSheet(call: call) }
-        .sheet(isPresented: $showRequests) { LiveRequestsSheet(call: call) }
-        .confirmationDialog("Leave the voice chat?", isPresented: $confirmLeave, titleVisibility: .visible) {
-            Button("Leave") { Task { await call.leave() } }
-            if call.isOrganizer {
-                Button("End for Everyone", role: .destructive) { Task { await call.endForEveryone() } }
-            }
-            Button("Cancel", role: .cancel) {}
+        .sheet(isPresented: $showRequests) {
+            if let call { LiveRequestsSheet(call: call) }
         }
-        .alert("Voice chat", isPresented: Binding(get: { call.notice != nil }, set: { if !$0 { call.notice = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: { Text(call.notice ?? "") }
-        .sensoryFeedback(.impact(weight: .light), trigger: call.isMicOn)
+        .sheet(isPresented: $showInvite) {
+            LiveInviteSheet(room: room)
+        }
+        .sheet(isPresented: $showEveryone) {
+            LiveListenersSheet(room: room)
+        }
     }
 
-    private var header: some View {
+    @ViewBuilder private var hostSeat: some View {
+        if let host {
+            Button { person = host } label: {
+                LiveSeat(member: host, call: call, size: 56, label: .host)
+            }
+            .buttonStyle(.plain)
+        } else {
+            Color.clear.frame(width: 56, height: 56)
+        }
+    }
+
+    /// The count, then everyone but the host: speakers, a divider, listeners. Then invite.
+    private var strip: some View {
         HStack(spacing: 8) {
-            LiveDot()
-            Text("Voice Chat").font(.system(size: 14, weight: .heavy))
-            switch call.phase {
-            case .connecting:
-                Text("Connecting…").font(.system(size: 13)).foregroundStyle(Theme.secondaryText)
-            case .reconnecting:
-                Text("Reconnecting…").font(.system(size: 13, weight: .semibold)).foregroundStyle(.orange)
-            default:
-                if let started = call.startedAt {
-                    Text(started, style: .timer).font(.system(size: 13).monospacedDigit()).foregroundStyle(Theme.secondaryText)
+            Button { showEveryone = true } label: {
+                VStack(spacing: 3) {
+                    Circle().fill(Theme.accent).frame(width: 7, height: 7)
+                    Text("\(status.members.count)")
+                        .font(.system(size: 16, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.white)
                 }
-            }
-            Spacer(minLength: 4)
-            Button { showListeners = true } label: {
-                Label("\(call.listeners.count)", systemImage: "headphones")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.85))
+                .frame(width: 28, height: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(call.listeners.count) listening")
-            Button { collapsed.toggle() } label: {
-                Image(systemName: collapsed ? "chevron.down" : "chevron.up")
-                    .font(.system(size: 13, weight: .bold))
-                    .frame(width: 30, height: 26)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(collapsed ? "Show speakers" : "Hide speakers")
-        }
-        .foregroundStyle(.white)
-    }
+            .accessibilityLabel("\(status.members.count) in the voice chat")
+            .accessibilityHint("Shows everyone")
 
-    private var speakers: some View {
-        ScrollView(.horizontal) {
-            HStack(alignment: .top, spacing: 14) {
-                ForEach(call.speakers) { member in
-                    Button { person = member } label: {
-                        LiveSeat(call: call, member: member, size: 52)
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(seated) { member in stripAvatar(member) }
+                    if !seated.isEmpty && !status.listeners.isEmpty {
+                        Rectangle().fill(.white.opacity(0.35)).frame(width: 1, height: 24)
                     }
-                    .buttonStyle(.plain)
+                    ForEach(status.listeners) { member in stripAvatar(member) }
                 }
-                if call.speakers.isEmpty {
-                    Text("No one is on stage")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.secondaryText)
-                        .frame(height: 70)
-                }
+                .padding(.vertical, 2)
             }
-            .padding(.horizontal, 2)
-            .padding(.vertical, 4)
-        }
-        .scrollIndicators(.hidden)
-    }
+            .scrollIndicators(.hidden)
 
-    private var controls: some View {
-        HStack(spacing: 10) {
-            if call.role == .speaker {
-                RoundControl(symbol: call.isMicOn ? "mic.fill" : "mic.slash.fill",
-                             tint: call.isMicOn ? .white : Theme.unreadRed,
-                             fill: call.isMicOn ? .white.opacity(0.16) : .white,
-                             label: call.isMicOn ? "Mute" : "Unmute") {
-                    Task { await call.setMic(!call.isMicOn) }
-                }
-            } else if call.role == .listener {
-                if call.hasAskedToSpeak {
-                    CapsuleControl(title: "Waiting…", symbol: "hand.raised.fill", tint: Theme.accent) {
-                        Task { await call.withdrawRequest() }
-                    }
-                    .accessibilityLabel("Waiting for a host. Tap to cancel your request.")
-                } else {
-                    CapsuleControl(title: call.canSpeakFreely ? "Speak" : "Ask to Speak",
-                                   symbol: call.canSpeakFreely ? "mic.fill" : "hand.raised.fill", tint: .white) {
-                        Task { await call.goOnStage() }
-                    }
-                }
-            }
-            RoundControl(symbol: "slider.horizontal.3", tint: .white, fill: .white.opacity(0.16), label: "Audio") {
-                showAudio = true
-            }
-            if call.isOrganizer && !call.speakRequests.isEmpty {
+            if let call, call.isOrganizer, !call.speakRequests.isEmpty {
                 Button { showRequests = true } label: {
                     Image(systemName: "hand.raised.fill")
-                        .font(.system(size: 16, weight: .semibold))
-                        .frame(width: 40, height: 40)
-                        .background(.white.opacity(0.16), in: Circle())
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 34, height: 34)
+                        .background(Theme.accent.opacity(0.35), in: Circle())
                         .overlay(alignment: .topTrailing) {
                             Text("\(call.speakRequests.count)")
-                                .font(.system(size: 11, weight: .bold))
-                                .frame(minWidth: 18, minHeight: 18)
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(minWidth: 16, minHeight: 16)
                                 .background(Theme.unreadRed, in: Capsule())
                                 .offset(x: 4, y: -4)
                         }
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(call.speakRequests.count) waiting to speak")
+                .accessibilityLabel("\(call.speakRequests.count) asking to speak")
             }
-            if collapsed {
-                HStack(spacing: -8) {
-                    ForEach(call.speakers.prefix(5)) { member in
-                        LiveSeat(call: call, member: member, size: 26, showsName: false)
-                    }
-                }
-                .padding(.leading, 4)
+
+            Button { showInvite = true } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.8))
+                    .frame(width: 34, height: 34)
+                    .background(.white.opacity(0.14), in: Circle())
             }
-            Spacer(minLength: 0)
-            Button {
-                if call.isOrganizer { confirmLeave = true } else { Task { await call.leave() } }
-            } label: {
-                Text("Leave")
-                    .font(.system(size: 14, weight: .heavy))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 16)
-                    .frame(height: 36)
-                    .background(Color(hex: "#E94B3C"), in: Capsule())
-            }
-            .buttonStyle(PressableStyle())
+            .buttonStyle(.plain)
+            .accessibilityLabel("Invite people to the voice chat")
         }
-        .foregroundStyle(.white)
+        .padding(.horizontal, 10)
+        .frame(height: 52)
+        .background(.black.opacity(0.3), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func stripAvatar(_ member: LiveMember) -> some View {
+        Button { person = member } label: {
+            LiveSeat(member: member, call: call, size: 34, label: .none)
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Two rows of three; empty seats are faint silhouettes you can tap to take.
+    private var seats: some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 0), count: 3)
+        return LazyVGrid(columns: columns, spacing: 10) {
+            ForEach(0..<Self.seatCount, id: \.self) { index in
+                if index < seated.count {
+                    let member = seated[index]
+                    Button { person = member } label: {
+                        LiveSeat(member: member, call: call, size: 60, label: .name)
+                    }
+                    .buttonStyle(.plain)
+                    .frame(height: 86)
+                } else {
+                    Button { takeSeat() } label: {
+                        Image(systemName: "person.fill")
+                            .font(.system(size: 36))
+                            .foregroundStyle(.white.opacity(0.2))
+                            .frame(width: 60, height: 60)
+                            .frame(height: 86, alignment: .top)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Empty seat")
+                    .accessibilityHint(call?.role == .speaker ? "" : "Joins the stage")
+                }
+            }
+        }
+    }
+
+    private func takeSeat() {
+        if let call {
+            guard call.role == .listener else { return }
+            Task { await call.goOnStage() }
+        } else if let thread = room.thread ?? thread, thread.isMember {
+            Task { await live.enter(thread, starting: false) }
+        }
     }
 }
 
-/// One person on stage: their avatar with a talking ring and a muted badge, and their name.
+/// One person in the live stage: avatar with a ring while they talk, a red mic over it while
+/// they're muted, and their name or Amino's "Host" tag. Talking and mute states are only known
+/// once you've joined (they come from the audio).
 struct LiveSeat: View {
-    let call: LiveCall
+    enum Label { case none, name, host }
+
+    @Environment(AminoSession.self) private var session
     let member: LiveMember
+    let call: LiveCall?
     var size: CGFloat
-    var showsName = true
+    var label: Label
 
     var body: some View {
-        let level = CGFloat(call.levels[member.uid] ?? 0)
+        let isMe = member.uid == session.uid
+        let level = CGFloat(call?.levels[member.uid] ?? 0)
         let talking = level > 0.02
-        let micOn = call.openMics.contains(member.uid)
-        let mutedForMe = call.isMutedForMe(member.uid)
-        VStack(spacing: 4) {
+        let muted = call.map { member.role == .speaker && !$0.openMics.contains(member.uid) } ?? false
+        let mutedForMe = call?.isMutedForMe(member.uid) ?? false
+        VStack(spacing: 5) {
             Avatar(user: member.profile, size: size)
-                .background {
-                    Circle()
-                        .fill(Theme.accent.opacity(talking ? 0.35 : 0))
-                        .scaleEffect(1.08 + min(level, 1) * 0.3)
-                }
                 .overlay {
                     Circle()
                         .strokeBorder(Theme.accent, lineWidth: talking ? max(2, size / 22) : 0)
-                        .scaleEffect(1.08)
+                        .scaleEffect(1.06 + min(level, 1) * 0.12)
+                        .animation(.easeOut(duration: 0.15), value: level)
                 }
-                .overlay(alignment: .bottomTrailing) {
-                    if size > 30 && (!micOn || mutedForMe) {
+                .overlay {
+                    if (muted || mutedForMe) && size > 40 {
+                        Circle().fill(.black.opacity(0.35))
                         Image(systemName: mutedForMe ? "speaker.slash.fill" : "mic.slash.fill")
-                            .font(.system(size: size * 0.2, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: size * 0.38, height: size * 0.38)
-                            .background(mutedForMe ? Color.orange : Theme.unreadRed, in: Circle())
-                            .overlay(Circle().strokeBorder(.black.opacity(0.4), lineWidth: 1))
+                            .font(.system(size: size * 0.32, weight: .bold))
+                            .foregroundStyle(mutedForMe ? .orange : Theme.unreadRed)
                     }
                 }
-                .animation(.easeOut(duration: 0.15), value: level)
-            if showsName {
-                NameText(user: member.profile, font: .system(size: 11, weight: .semibold))
-                    .frame(maxWidth: size + 14)
+                .overlay(alignment: .bottom) {
+                    if label == .host {
+                        Text("Host")
+                            .font(.system(size: 12, weight: .heavy))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(Color(hex: "#3A3A3E").opacity(0.92), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .offset(y: 7)
+                    }
+                }
+            if label == .name {
+                Group {
+                    if isMe {
+                        Text("Me").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                    } else {
+                        NameText(user: member.profile, font: .system(size: 14, weight: .semibold))
+                    }
+                }
+                .frame(maxWidth: size + 40)
+                .readableOnImages()
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(member.profile.nickname)\(talking ? ", talking" : "")\(micOn ? "" : ", muted")")
+        .accessibilityLabel("\(isMe ? "You" : member.profile.nickname)\(label == .host ? ", host" : "")\(talking ? ", talking" : "")\(muted ? ", muted" : "")")
     }
 }
 
@@ -325,42 +305,15 @@ struct LiveDot: View {
     }
 }
 
-struct RoundControl: View {
-    let symbol: String
-    let tint: Color
-    let fill: Color
-    let label: String
-    let action: () -> Void
-
+/// Amino's teal "LIVE" tag before the chat title.
+struct LiveBadge: View {
     var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(tint)
-                .frame(width: 40, height: 40)
-                .background(fill, in: Circle())
-                .contentTransition(.symbolEffect(.replace))
-        }
-        .buttonStyle(PressableStyle())
-        .accessibilityLabel(label)
-    }
-}
-
-struct CapsuleControl: View {
-    let title: String
-    let symbol: String
-    let tint: Color
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Label(title, systemImage: symbol)
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(tint)
-                .padding(.horizontal, 14)
-                .frame(height: 36)
-                .background(.white.opacity(0.16), in: Capsule())
-        }
-        .buttonStyle(PressableStyle())
+        Text("LIVE")
+            .font(.system(size: 11, weight: .black))
+            .foregroundStyle(Color(hex: "#0E3B30"))
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background(Theme.accent, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .accessibilityLabel("Live")
     }
 }

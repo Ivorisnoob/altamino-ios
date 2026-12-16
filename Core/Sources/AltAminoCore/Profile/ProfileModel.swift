@@ -33,6 +33,18 @@ public final class ProfileModel {
 
     public var isMe: Bool { uid == session.uid }
 
+    /// Just the profile, for a quick card (no wall, wikis or block state).
+    public func loadProfile() async {
+        guard !state.isLoading else { return }
+        state = .loading
+        do {
+            profile = try await session.client.profile(uid: uid, ndcId: ndcId)
+            state = .loaded
+        } catch {
+            state = .failed(.wrap(error))
+        }
+    }
+
     public func load() async {
         guard !state.isLoading else { return }
         state = .loading

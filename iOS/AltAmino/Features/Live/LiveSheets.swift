@@ -2,105 +2,6 @@ import AltAminoCore
 import AltAminoLive
 import SwiftUI
 
-/// Someone in the voice chat: how loud they are for you, muting them for yourself, their profile,
-/// and (for hosts) moving them off the stage.
-struct LiveMemberSheet: View {
-    let call: LiveCall
-    let member: LiveMember
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.navigator) private var navigator
-
-    private var isMe: Bool { member.uid == call.myUid }
-    /// The member as the session knows them now (their role can change while this is open).
-    private var current: LiveMember { call.status.members.first { $0.uid == member.uid } ?? member }
-
-    var body: some View {
-        VStack(spacing: 18) {
-            VStack(spacing: 8) {
-                Avatar(user: member.profile, size: 72)
-                NameText(user: member.profile, font: .system(size: 19, weight: .heavy))
-                Text(current.role == .speaker ? "On stage" : "Listening")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.secondaryText)
-            }
-            .padding(.top, 22)
-
-            if isMe {
-                if call.role == .speaker {
-                    wideButton("Leave the Stage", symbol: "arrow.down.circle") {
-                        Task { await call.leaveStage() }
-                        dismiss()
-                    }
-                }
-            } else {
-                volumeControl
-            }
-
-            VStack(spacing: 8) {
-                wideButton("View Profile", symbol: "person.crop.circle") {
-                    dismiss()
-                    navigator.push(ProfileRoute(uid: member.uid, ndcId: call.ndcId, preview: member.profile))
-                }
-                if call.isOrganizer && !isMe && current.role == .speaker {
-                    wideButton("Move to Listeners", symbol: "arrow.down.circle", destructive: true) {
-                        Task { await call.moveToListeners(member.uid) }
-                        dismiss()
-                    }
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 20)
-        .presentationDetents([.height(isMe ? 300 : 400)])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(.thinMaterial)
-    }
-
-    private var volumeControl: some View {
-        let muted = call.isMutedForMe(member.uid)
-        let volume = call.volume(for: member.uid)
-        return VStack(spacing: 10) {
-            HStack {
-                Text("Volume for you").font(.system(size: 14, weight: .semibold))
-                Spacer()
-                Text(muted ? "Muted" : "\(Int((volume * 100).rounded()))%")
-                    .font(.system(size: 14).monospacedDigit())
-                    .foregroundStyle(muted ? .orange : Theme.secondaryText)
-            }
-            HStack(spacing: 10) {
-                Image(systemName: "speaker.fill").foregroundStyle(Theme.secondaryText)
-                Slider(value: Binding(get: { volume }, set: { call.setVolume($0, for: member.uid) }), in: 0...2, step: 0.05)
-                    .tint(Theme.accent)
-                    .disabled(muted)
-                Image(systemName: "speaker.wave.3.fill").foregroundStyle(Theme.secondaryText)
-            }
-            Toggle(isOn: Binding(get: { muted }, set: { call.setMutedForMe($0, uid: member.uid) })) {
-                Label("Mute for me", systemImage: "speaker.slash")
-                    .font(.system(size: 15, weight: .semibold))
-            }
-            .tint(.orange)
-            if volume != 1 && !muted {
-                Button("Reset to 100%") { call.setVolume(1, for: member.uid) }
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.accent)
-            }
-        }
-        .padding(14)
-        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-
-    private func wideButton(_ title: String, symbol: String, destructive: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: symbol)
-                .font(.system(size: 15, weight: .bold))
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .foregroundStyle(destructive ? Color(hex: "#E94B3C") : .white)
-                .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        }
-        .buttonStyle(PressableStyle())
-    }
-}
-
 /// Your audio: how loud your mic is sent (with a meter), and everyone's volume for you.
 struct LiveAudioSheet: View {
     let call: LiveCall
@@ -196,29 +97,31 @@ private struct VolumeRow: View {
     }
 }
 
-/// Everyone listening.
+/// Everyone in the voice chat, from tapping the count in the stage's strip.
 struct LiveListenersSheet: View {
-    let call: LiveCall
+    @Environment(AminoSession.self) private var session
+    let room: ChatRoom
     @State private var person: LiveMember?
 
     var body: some View {
+        let status = room.live
         NavigationStack {
             List {
-                Section("On stage · \(call.speakers.count)") {
-                    ForEach(call.speakers) { row($0) }
+                Section("On stage · \(status.speakers.count)") {
+                    ForEach(status.speakers) { row($0) }
                 }
-                Section("Listening · \(call.listeners.count)") {
-                    if call.listeners.isEmpty {
+                Section("Listening · \(status.listeners.count)") {
+                    if status.listeners.isEmpty {
                         Text("No one yet").foregroundStyle(Theme.secondaryText)
                     }
-                    ForEach(call.listeners) { row($0) }
+                    ForEach(status.listeners) { row($0) }
                 }
             }
             .scrollContentBackground(.hidden)
             .navigationTitle("In the voice chat")
             .navigationBarTitleDisplayMode(.inline)
         }
-        .sheet(item: $person) { LiveMemberSheet(call: call, member: $0) }
+        .sheet(item: $person) { LiveMemberCard(room: room, member: $0) }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(.thinMaterial)
@@ -230,12 +133,67 @@ struct LiveListenersSheet: View {
                 Avatar(user: member.profile, size: 34)
                 NameText(user: member.profile, font: .system(size: 15, weight: .semibold))
                 Spacer()
-                if member.uid == call.myUid {
+                if member.uid == session.uid {
                     Text("You").font(.system(size: 13)).foregroundStyle(Theme.secondaryText)
                 }
             }
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// The stage's "+": chat members who aren't in the voice chat yet, each with an Invite button
+/// that rings them in.
+struct LiveInviteSheet: View {
+    let room: ChatRoom
+    @State private var invited: Set<String> = []
+    @State private var failure: String?
+
+    var body: some View {
+        let inCall = Set(room.live.members.map(\.uid))
+        let people = room.members.filter { !inCall.contains($0.uid) }
+        NavigationStack {
+            List(people) { person in
+                HStack(spacing: 10) {
+                    Avatar(user: person, size: 36)
+                    NameText(user: person, font: .system(size: 15, weight: .semibold))
+                    Spacer()
+                    let done = invited.contains(person.uid)
+                    Button(done ? "Invited" : "Invite") { invite(person.uid) }
+                        .font(.system(size: 14, weight: .bold))
+                        .buttonStyle(.borderedProminent)
+                        .tint(done ? .gray : Color(hex: "#1FAE8C"))
+                        .disabled(done)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .overlay {
+                if people.isEmpty && !room.members.isEmpty {
+                    ContentUnavailableView("Everyone's here", systemImage: "person.3.fill")
+                } else if room.members.isEmpty {
+                    ProgressView()
+                }
+            }
+            .navigationTitle("Invite to Voice Chat")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .task { if room.members.isEmpty { await room.loadMembers() } }
+        .alert("Couldn't invite", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(failure ?? "") }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(.thinMaterial)
+    }
+
+    private func invite(_ uid: String) {
+        invited.insert(uid)
+        Task {
+            do { try await room.inviteToLive(uid) } catch {
+                invited.remove(uid)
+                failure = AminoError.wrap(error).message
+            }
+        }
     }
 }
 

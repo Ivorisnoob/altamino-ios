@@ -44,6 +44,10 @@ public final class LiveCall {
     public private(set) var volumes: [String: Double]
     /// People you silenced for yourself in this session.
     public private(set) var mutedForMe: Set<String> = []
+    /// Sound from the loudspeaker (on by default) or the earpiece.
+    public var prefersSpeaker = true {
+        didSet { media.prefersSpeaker = prefersSpeaker }
+    }
     /// How loud your mic is sent (0...1).
     public var micVolume: Double {
         didSet {
@@ -157,6 +161,7 @@ public final class LiveCall {
         let on = wantsMic && role == .speaker
         do {
             try await media.setMicrophone(on)
+            if on { media.prefersSpeaker = prefersSpeaker }
             isMicOn = on && media.canPublish
         } catch {
             isMicOn = false
@@ -213,6 +218,7 @@ public final class LiveCall {
     }
 
     // MARK: - Organizers
+
 
     public func approve(_ uid: String) async {
         do { try await session.realtime.approveSpeakRequest(uid: uid, ndcId: ndcId, threadId: threadId) } catch { notice = AminoError.wrap(error).message }
@@ -274,10 +280,24 @@ public final class LiveCall {
         }
     }
 
-    private func connectMedia() async throws {
-        let credentials = try await session.realtime.liveCredentials(ndcId: ndcId, threadId: threadId)
-        try await media.connect(token: credentials.token)
+    /// Connects the media, trying a few times with fresh credentials: the first connection
+    /// sometimes drops while it's being set up.
+    private func connectMedia(attempts: Int = 3) async throws {
+        var attempt = 1
+        while true {
+            do {
+                let credentials = try await session.realtime.liveCredentials(ndcId: ndcId, threadId: threadId)
+                try await media.connect(token: credentials.token)
+                break
+            } catch {
+                guard attempt < attempts, !isEnded, !(error is CancellationError) else { throw error }
+                DebugLog.log("live", "media attempt \(attempt) failed, trying again")
+                try await Task.sleep(for: .seconds(Double(attempt)))
+                attempt += 1
+            }
+        }
         media.micVolume = Float(micVolume)
+        media.prefersSpeaker = prefersSpeaker
         DebugLog.log("live", "media connected as \(media.localIdentity ?? "?"), canPublish \(media.canPublish), \(media.remoteIdentities.count) others")
         applyVolumes()
     }
@@ -404,7 +424,7 @@ public final class LiveCall {
                 try? await Task.sleep(for: .seconds(Double(attempt)))
                 guard let self, !Task.isCancelled, !self.isEnded else { return }
                 do {
-                    try await self.connectMedia()
+                    try await self.connectMedia(attempts: 1)
                     self.phase = .live
                     await self.applyMic()
                     self.recovery = nil

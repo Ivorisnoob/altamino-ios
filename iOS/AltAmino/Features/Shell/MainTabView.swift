@@ -110,9 +110,9 @@ struct MainTabView: View {
             }
         }
         .animation(.snappy, value: live.showsFloatingWindow)
-        .alert("Voice chat", isPresented: Binding(get: { live.endedNotice != nil }, set: { if !$0 { live.endedNotice = nil } })) {
+        .alert("Voice chat", isPresented: Binding(get: { live.notice != nil }, set: { if !$0 { live.notice = nil } })) {
             Button("OK", role: .cancel) {}
-        } message: { Text(live.endedNotice ?? "") }
+        } message: { Text(live.notice ?? "") }
     }
 
     /// Back to the voice chat's chat, on the tab you're on.

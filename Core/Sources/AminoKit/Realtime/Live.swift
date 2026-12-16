@@ -19,6 +19,16 @@ public enum LiveRole: Int, Sendable, Hashable {
     case listener = 2
 }
 
+/// Who may go on stage in a chat's voice chats (the server's vvChatJoinType).
+public enum StageAccess: Int, Sendable, Hashable, CaseIterable {
+    /// Anyone in the chat.
+    case open = 1
+    /// Listeners ask, a host or co-host says yes.
+    case approval = 2
+    /// Only people a host invites.
+    case inviteOnly = 3
+}
+
 /// Someone in a chat's live session.
 public struct LiveMember: Sendable, Hashable, Identifiable, Decodable {
     public var profile: UserProfile

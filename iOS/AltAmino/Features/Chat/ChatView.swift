@@ -201,7 +201,8 @@ private struct ChatContent: View {
                     stickers: stickers ?? StickerLibrary(session: session, ndcId: room.ndcId),
                     onTyping: { room.userIsTyping() },
                     onSendText: send,
-                    onSend: send
+                    onSend: send,
+                    liveRoom: room.live.isLive || live.isIn(threadId: room.threadId) ? room : nil
                 )
                 }
             }
@@ -349,22 +350,28 @@ private struct ChatContent: View {
         } else {
             let canSearch = room.state == .loaded
             let hasThread = room.thread != nil
+            let isLive = room.live.isLive || live.isIn(threadId: room.threadId)
             VStack(spacing: 0) {
                 ChatHeader(title: title,
+                           isLive: isLive,
                            onBack: { dismiss() },
                            onSearch: canSearch ? { startSearch() } : nil,
                            onSettings: hasThread ? { openSettings() } : nil)
-                if let call = live.call, call.threadId == room.threadId, !call.isEnded {
-                    LiveStage(call: call)
+                if isLive {
+                    // Amino's stage: host, everyone in the voice chat, and the seats. The seats
+                    // fold away while you type so the keyboard leaves room for the messages.
+                    LiveStageView(room: room, thread: thread, showsSeats: !inputFocused)
+                        .background(.ultraThinMaterial.opacity(0.85))
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
-            // GO LIVE / JOIN LIVE hangs under the title, over the messages, like Amino's.
+            // GO LIVE hangs under the title, over the messages, like Amino's.
             .overlay(alignment: .bottomLeading) {
-                LiveEntryPill(room: room, thread: thread)
+                GoLivePill(room: room, thread: thread)
                     .alignmentGuide(.bottom) { $0[.top] }
             }
-            .animation(.snappy, value: live.isIn(threadId: room.threadId))
+            .animation(.snappy, value: isLive)
+            .animation(.snappy, value: inputFocused)
         }
     }
 
@@ -437,6 +444,7 @@ struct JoinChatBar: View {
 /// Amino's chat header: back, the chat's name (and member count), on frosted glass.
 struct ChatHeader: View {
     let title: String
+    var isLive = false
     let onBack: () -> Void
     var onSearch: (() -> Void)?
     var onSettings: (() -> Void)?
@@ -452,11 +460,14 @@ struct ChatHeader: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
 
-            Text(title)
-                .font(.system(size: 19, weight: .heavy))
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 6) {
+                if isLive { LiveBadge() }
+                Text(title)
+                    .font(.system(size: 19, weight: .heavy))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             if let onSearch {
                 Button(action: onSearch) {
@@ -504,6 +515,8 @@ struct ChatInputBar: View {
     let onTyping: () -> Void
     let onSendText: () -> Void
     let onSend: (OutgoingContent) -> Void
+    /// The chat, while it has a voice chat: its buttons join the bar and replace voice notes.
+    var liveRoom: ChatRoom? = nil
 
     @State private var photoItem: PhotosPickerItem?
     @State private var showStickers = false
@@ -628,6 +641,11 @@ struct ChatInputBar: View {
             }
             .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
 
+            if let liveRoom, !canSend {
+                LiveBarControls(room: liveRoom)
+                    .transition(.scale.combined(with: .opacity))
+            }
+
             if canSend {
                 Button(action: onSendText) {
                     Image(systemName: editing == nil ? "arrow.up" : "checkmark")
@@ -639,7 +657,7 @@ struct ChatInputBar: View {
                 .buttonStyle(.plain)
                 .transition(.scale.combined(with: .opacity))
                 .accessibilityLabel(editing == nil ? "Send" : "Save Edit")
-            } else {
+            } else if liveRoom == nil {
                 Button {
                     showStickers = false
                     Task {

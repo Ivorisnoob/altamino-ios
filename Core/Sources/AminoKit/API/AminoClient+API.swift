@@ -266,6 +266,22 @@ extension AminoClient {
         try await perform(.action(.delete, APIPath.scope(ndcId) + "/chat/thread/\(threadId)/member/\(me)"))
     }
 
+    /// Hosts and co-hosts: removes someone from a chat. Without `allowRejoin` they're banned from it.
+    public func removeChatMember(_ uid: String, allowRejoin: Bool, ndcId: Int, threadId: String) async throws {
+        try await perform(.action(.delete, APIPath.scope(ndcId) + "/chat/thread/\(threadId)/member/\(uid)?allowRejoin=\(allowRejoin ? 1 : 0)"))
+    }
+
+    /// Organizers: sets who may go on stage in the chat's voice chats.
+    public func setStageAccess(_ access: StageAccess, ndcId: Int, threadId: String) async throws {
+        try await perform(.action(.post, APIPath.scope(ndcId) + "/chat/thread/\(threadId)/vvchat-permission",
+                                  body: ["vvChatJoinType": .int(access.rawValue)]))
+    }
+
+    /// Rings a chat member into the chat's running voice chat.
+    public func inviteToLive(_ uid: String, ndcId: Int, threadId: String) async throws {
+        try await perform(.action(.post, APIPath.scope(ndcId) + "/chat/thread/\(threadId)/member/\(uid)/invite-av-chat", body: [:]))
+    }
+
     public func chatMembers(ndcId: Int, threadId: String, start: Int = 0, size: Int = 100) async throws -> [UserProfile] {
         try await perform(.list(APIPath.scope(ndcId) + "/chat/thread/\(threadId)/member", query: [("start", "\(start)"), ("size", "\(size)"), ("type", "default"), ("cv", "1.2")], key: "memberList"))
     }

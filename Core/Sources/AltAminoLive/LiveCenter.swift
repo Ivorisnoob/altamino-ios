@@ -9,8 +9,11 @@ import Observation
 public final class LiveCenter {
     /// The session you're in.
     public private(set) var call: LiveCall?
-    /// Why the last session ended, when it wasn't you leaving. The UI clears it.
-    public var endedNotice: String?
+    /// Something to tell the user: why a session ended (when it wasn't you leaving) or why
+    /// joining failed. The UI clears it.
+    public var notice: String?
+    /// Starting or joining is under way.
+    public private(set) var isJoining = false
     /// Chats on screen right now. The floating window hides while the call's chat is one of them.
     public private(set) var chatsOnScreen: Set<String> = []
 
@@ -38,6 +41,18 @@ public final class LiveCenter {
         try await begin(thread, kind: kind == .none ? .voice : kind, start: false)
     }
 
+    /// Starts or joins, telling the user through `notice` when it fails.
+    public func enter(_ thread: ChatThread, starting: Bool) async {
+        guard !isJoining else { return }
+        isJoining = true
+        defer { isJoining = false }
+        do {
+            if starting { try await start(.voice, in: thread) } else { try await join(thread) }
+        } catch {
+            notice = AminoError.wrap(error).message
+        }
+    }
+
     public func leave() async {
         await call?.leave()
     }
@@ -60,13 +75,13 @@ public final class LiveCenter {
     private func begin(_ thread: ChatThread, kind: LiveKind, start: Bool) async throws {
         if isIn(threadId: thread.threadId) { return }
         await call?.leave()
-        endedNotice = nil
+        notice = nil
         let fresh = LiveCall(session: session, thread: thread, kind: kind)
         fresh.isChatOnScreen = chatsOnScreen.contains(thread.threadId)
         fresh.onEnded = { [weak self, weak fresh] reason in
             guard let self, let fresh, self.call === fresh else { return }
             self.call = nil
-            if let reason { self.endedNotice = reason }
+            if let reason { self.notice = reason }
         }
         call = fresh
         try await fresh.begin(start: start)

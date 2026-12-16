@@ -129,6 +129,31 @@ public final class ChatRoom {
         }
     }
 
+    /// Organizers: sets who may go on stage in this chat's voice chats.
+    public func setStageAccess(_ access: StageAccess) async throws {
+        try await session.client.setStageAccess(access, ndcId: ndcId, threadId: threadId)
+        guard var fresh = thread else { return }
+        fresh.stageAccess = access
+        thread = fresh
+        session.publish(.threadChanged(fresh))
+    }
+
+    /// Hosts and co-hosts: removes someone from the chat, banning them unless `allowRejoin`.
+    public func remove(_ uid: String, allowRejoin: Bool) async throws {
+        try await session.client.removeChatMember(uid, allowRejoin: allowRejoin, ndcId: ndcId, threadId: threadId)
+        members.removeAll { $0.uid == uid }
+    }
+
+    /// Rings a chat member into the chat's running voice chat.
+    public func inviteToLive(_ uid: String) async throws {
+        try await session.client.inviteToLive(uid, ndcId: ndcId, threadId: threadId)
+    }
+
+    /// Reports the chat to the community's moderators.
+    public func report(_ reason: ReportReason, details: String) async -> Bool {
+        (try? await session.client.report(objectId: threadId, objectType: 12, reason: reason, message: details, ndcId: ndcId)) != nil
+    }
+
     /// Asks who's in the chat's live session right now.
     public func refreshLive() async {
         guard let members = try? await session.realtime.liveMembers(ndcId: ndcId, threadId: threadId) else { return }

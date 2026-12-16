@@ -50,7 +50,7 @@ struct FloatingLiveWindow: View {
             VStack(spacing: 6) {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(26), spacing: 6), count: 2), spacing: 8) {
                     ForEach(seats) { member in
-                        LiveSeat(call: call, member: member, size: 26, showsName: false)
+                        LiveSeat(member: member, call: call, size: 26, label: .none)
                     }
                 }
                 .frame(maxHeight: .infinity)
