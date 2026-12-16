@@ -1,3 +1,4 @@
+import AltAminoLive
 import AVFoundation
 import Observation
 import SwiftUI
@@ -23,8 +24,11 @@ final class VoicePlayer {
             return
         }
         stop()
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
-        try? AVAudioSession.sharedInstance().setActive(true)
+        // In a voice chat the call owns the audio session; play through it as it is.
+        if !LiveAudio.isActive {
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+            try? AVAudioSession.sharedInstance().setActive(true)
+        }
         let item = AVPlayerItem(url: url)
         let player = AVPlayer(playerItem: item)
         self.player = player
@@ -62,7 +66,8 @@ final class VoicePlayer {
 @MainActor
 @Observable
 final class VoiceRecorder {
-    enum State: Equatable { case idle, recording, denied }
+    /// `busy`: a voice chat has the microphone.
+    enum State: Equatable { case idle, recording, denied, busy }
 
     private(set) var state: State = .idle
     private(set) var elapsed: TimeInterval = 0
@@ -80,6 +85,7 @@ final class VoiceRecorder {
 
     func start() async {
         guard state != .recording else { return }
+        guard !LiveAudio.isActive else { state = .busy; return }
         let granted = await AVAudioApplication.requestRecordPermission()
         guard granted else { state = .denied; return }
         do {
@@ -150,7 +156,9 @@ final class VoiceRecorder {
         url = nil
         stoppedDuration = nil
         state = state == .denied ? .denied : .idle
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if !LiveAudio.isActive {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
     }
 }
 

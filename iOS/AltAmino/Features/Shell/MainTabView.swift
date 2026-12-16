@@ -1,4 +1,5 @@
 import AltAminoCore
+import AltAminoLive
 import SwiftUI
 
 /// Where a tap on a chat leads.
@@ -55,6 +56,7 @@ extension EnvironmentValues {
 
 struct MainTabView: View {
     @Environment(ChatInbox.self) private var inbox
+    @Environment(LiveCenter.self) private var live
     @State private var tab: Tab = .communities
     @State private var discoverPath = NavigationPath()
     @State private var communitiesPath = NavigationPath()
@@ -101,6 +103,26 @@ struct MainTabView: View {
             .environment(\.navigator, Navigator(path: $storePath))
             .tabItem { Label("Store", systemImage: "storefront.fill") }
             .tag(Tab.store)
+        }
+        .overlay {
+            if let call = live.call, live.showsFloatingWindow {
+                FloatingLiveWindow(call: call) { openChat(of: call) }
+            }
+        }
+        .animation(.snappy, value: live.showsFloatingWindow)
+        .alert("Voice chat", isPresented: Binding(get: { live.endedNotice != nil }, set: { if !$0 { live.endedNotice = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(live.endedNotice ?? "") }
+    }
+
+    /// Back to the voice chat's chat, on the tab you're on.
+    private func openChat(of call: LiveCall) {
+        let route = ChatRoute(call.thread)
+        switch tab {
+        case .discover: discoverPath.append(route)
+        case .communities: communitiesPath.append(route)
+        case .chats: chatsPath.append(route)
+        case .store: storePath.append(route)
         }
     }
 }

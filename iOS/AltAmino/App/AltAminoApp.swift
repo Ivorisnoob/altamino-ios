@@ -1,4 +1,5 @@
 import AltAminoCore
+import AltAminoLive
 import SwiftUI
 
 @main
@@ -21,6 +22,7 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var inbox: ChatInbox?
     @State private var store: StoreModel?
+    @State private var live: LiveCenter?
 
     var body: some View {
         Group {
@@ -29,10 +31,11 @@ struct RootView: View {
                 LoginView()
                     .transition(.opacity)
             case .signedIn:
-                if let inbox, let store {
+                if let inbox, let store, let live {
                     MainTabView()
                         .environment(inbox)
                         .environment(store)
+                        .environment(live)
                         .transition(.opacity)
                 } else {
                     Theme.background.ignoresSafeArea()
@@ -52,10 +55,14 @@ struct RootView: View {
                 let fresh = ChatInbox(session: session)
                 inbox = fresh
                 store = StoreModel(session: session)
+                live = LiveCenter(session: session)
                 Task { await fresh.load() }
             case .signedOut:
+                let ending = live
+                Task { await ending?.leave() }
                 inbox = nil
                 store = nil
+                live = nil
             }
         }
         .onChange(of: scenePhase) { _, phase in

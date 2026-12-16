@@ -1,5 +1,6 @@
 import AVKit
 import AltAminoCore
+import AltAminoLive
 import SwiftUI
 
 /// A YouTube message: the video's thumbnail with a play badge. Opens YouTube.
@@ -76,7 +77,8 @@ private struct FullScreenVideo: View {
             .padding()
         }
         .onAppear {
-            try? AVAudioSession.sharedInstance().setCategory(.playback)
+            // In a voice chat the call owns the audio session; play through it as it is.
+            if !LiveAudio.isActive { try? AVAudioSession.sharedInstance().setCategory(.playback) }
             VoicePlayer.shared.stop()
             let player = AVPlayer(url: url)
             self.player = player

@@ -286,6 +286,8 @@ public actor AminoClient {
         request.setValue("sid=\(credentials.sid)", forHTTPHeaderField: "NDCAUTH")
         request.setValue(credentials.uid, forHTTPHeaderField: "AUID")
         request.setValue(Signing.signature(for: Data(signbody.utf8)), forHTTPHeaderField: "NDC-MSG-SIG")
+        // Ask for LiveKit media credentials (t 201) instead of Agora ones, like the Android client.
+        request.setValue("livekit/1", forHTTPHeaderField: "X-Kioraa-RTC")
         return request
     }
 

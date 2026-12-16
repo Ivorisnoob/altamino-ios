@@ -33,6 +33,11 @@ public struct ChatThread: Sendable, Hashable, Identifiable, Decodable {
     public var isViewOnly: Bool
     /// Who sent the last message, when known (from the members summary or a live message).
     public var lastMessageAuthorName: String?
+    /// The live session the server last recorded for the chat. It can be stale: entering the chat
+    /// over the websocket gives the real state.
+    public var liveKind: LiveKind
+    /// Listeners must ask a host before they can speak (the server's vvChatJoinType 2 or 3).
+    public var speakersNeedApproval: Bool
 
     public var id: String { threadId }
 
@@ -77,6 +82,8 @@ public struct ChatThread: Sendable, Hashable, Identifiable, Decodable {
         doNotDisturb = c.int("alertOption") == 2
         isPinned = c.bool("isPinned") ?? false
         isViewOnly = c.object("extensions")?.bool("viewOnly") ?? false
+        liveKind = c.object("extensions")?.int("channelType").flatMap(LiveKind.init(rawValue:)) ?? .none
+        speakersNeedApproval = [2, 3].contains(c.object("extensions")?.int("vvChatJoinType") ?? 1)
         if let uid = lastMessage?.uid {
             lastMessageAuthorName = membersSummary.first { $0.uid == uid }?.nickname
                 ?? (host?.uid == uid ? host?.nickname : nil)
@@ -84,6 +91,13 @@ public struct ChatThread: Sendable, Hashable, Identifiable, Decodable {
     }
 
     public var isPublic: Bool { kind == .publicChat }
+
+    /// Whether this user can start a live session or run one: the host, co-hosts, and both people
+    /// in a private chat.
+    public func isOrganizer(_ uid: String?) -> Bool {
+        guard let uid else { return false }
+        return kind == .privateChat || host?.uid == uid || coHostIds.contains(uid)
+    }
 
     public static func == (a: Self, b: Self) -> Bool {
         a.threadId == b.threadId && a.lastMessage == b.lastMessage && a.latestActivityTime == b.latestActivityTime

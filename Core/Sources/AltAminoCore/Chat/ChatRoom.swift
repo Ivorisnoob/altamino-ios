@@ -36,14 +36,19 @@ public final class ChatRoom {
     public private(set) var members: [UserProfile] = []
     private var membersLoaded = false
 
-    /// Set while the chat is on screen: marks messages read and shows who's typing.
+    /// Set while the chat is on screen: marks messages read, shows who's typing and follows the
+    /// chat's live session.
     public var isVisible = false {
         didSet {
             guard isVisible != oldValue else { return }
             if isVisible { scheduleMarkRead() }
             Task { await session.realtime.watchTyping(isVisible, ndcId: ndcId, threadId: threadId) }
+            followLive(isVisible)
         }
     }
+
+    /// What's live in this chat.
+    public var live: LiveBoard.Status { session.lives.status(threadId: threadId) }
 
     @ObservationIgnored private let session: AminoSession
     @ObservationIgnored private var subscription: EventSubscription?
@@ -105,6 +110,29 @@ public final class ChatRoom {
         }
         if let details = await details { thread = details }
         if let mine = await mine { myProfile = mine }
+    }
+
+    // MARK: - Live session
+
+    /// Enters the chat on the websocket so its live session (if any) is reported, or leaves it.
+    /// Leaving would also take you out of the chat's live session, so that stays entered while
+    /// you're in it.
+    private func followLive(_ follow: Bool) {
+        guard thread?.isMember != false else { return }
+        Task {
+            if follow {
+                await session.realtime.enterThread(ndcId: ndcId, threadId: threadId)
+                await refreshLive()
+            } else if session.lives.joinedThreadId != threadId {
+                await session.realtime.leaveThread(ndcId: ndcId, threadId: threadId)
+            }
+        }
+    }
+
+    /// Asks who's in the chat's live session right now.
+    public func refreshLive() async {
+        guard let members = try? await session.realtime.liveMembers(ndcId: ndcId, threadId: threadId) else { return }
+        session.lives.update(threadId: threadId, members: members, kind: thread?.liveKind)
     }
 
     private func loadMyProfile() async -> UserProfile? {
@@ -337,7 +365,10 @@ public final class ChatRoom {
             }
         case .realtime(.state(.online)):
             // Subscriptions don't survive a new socket.
-            if isVisible { Task { await session.realtime.watchTyping(true, ndcId: ndcId, threadId: threadId) } }
+            if isVisible {
+                Task { await session.realtime.watchTyping(true, ndcId: ndcId, threadId: threadId) }
+                followLive(true)
+            }
         case .reconnected:
             // Fill in whatever arrived while the socket was down.
             Task { await load() }

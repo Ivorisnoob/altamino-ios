@@ -1,4 +1,5 @@
 import AltAminoCore
+import AltAminoLive
 import ImageIO
 import PhotosUI
 import SwiftUI
@@ -6,6 +7,7 @@ import SwiftUI
 /// An open chat: the chat's background, its messages, and the message bar.
 struct ChatView: View {
     @Environment(AminoSession.self) private var session
+    @Environment(LiveCenter.self) private var live
     let route: ChatRoute
     @State private var room: ChatRoom?
 
@@ -23,8 +25,12 @@ struct ChatView: View {
                 room = session.chatRoom(ndcId: route.ndcId, threadId: route.threadId, thread: route.thread)
             }
             room?.isVisible = true
+            live.chatAppeared(route.threadId)
         }
-        .onDisappear { room?.isVisible = false }
+        .onDisappear {
+            room?.isVisible = false
+            live.chatDisappeared(route.threadId)
+        }
         .toolbar(.hidden, for: .tabBar)
     }
 }
@@ -47,6 +53,7 @@ struct ChatBackground: View {
 
 private struct ChatContent: View {
     @Environment(AminoSession.self) private var session
+    @Environment(LiveCenter.self) private var live
     let room: ChatRoom
     let fallbackThread: ChatThread?
 
@@ -342,10 +349,22 @@ private struct ChatContent: View {
         } else {
             let canSearch = room.state == .loaded
             let hasThread = room.thread != nil
-            ChatHeader(title: title,
-                       onBack: { dismiss() },
-                       onSearch: canSearch ? { startSearch() } : nil,
-                       onSettings: hasThread ? { openSettings() } : nil)
+            VStack(spacing: 0) {
+                ChatHeader(title: title,
+                           onBack: { dismiss() },
+                           onSearch: canSearch ? { startSearch() } : nil,
+                           onSettings: hasThread ? { openSettings() } : nil)
+                if let call = live.call, call.threadId == room.threadId, !call.isEnded {
+                    LiveStage(call: call)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            // GO LIVE / JOIN LIVE hangs under the title, over the messages, like Amino's.
+            .overlay(alignment: .bottomLeading) {
+                LiveEntryPill(room: room, thread: thread)
+                    .alignmentGuide(.bottom) { $0[.top] }
+            }
+            .animation(.snappy, value: live.isIn(threadId: room.threadId))
         }
     }
 
@@ -491,6 +510,7 @@ struct ChatInputBar: View {
     @State private var recorder = VoiceRecorder()
     @State private var isPreparingPhoto = false
     @State private var micDenied = false
+    @State private var micBusy = false
 
     private var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -557,6 +577,11 @@ struct ChatInputBar: View {
         } message: {
             Text("Allow AltAmino to use the microphone in Settings to send voice notes.")
         }
+        .alert("You're in a voice chat", isPresented: $micBusy) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Leave the voice chat to record a voice note.")
+        }
         .sensoryFeedback(.impact(weight: .medium), trigger: recorder.state)
     }
 
@@ -620,6 +645,7 @@ struct ChatInputBar: View {
                     Task {
                         await recorder.start()
                         if recorder.state == .denied { micDenied = true }
+                        if recorder.state == .busy { micBusy = true }
                     }
                 } label: {
                     Image(systemName: "mic.fill")

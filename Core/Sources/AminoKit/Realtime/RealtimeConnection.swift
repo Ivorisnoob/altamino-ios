@@ -22,6 +22,8 @@ public actor RealtimeConnection {
     private var requestCounter = 0
     /// Bumped by start/stop, so a loop that was stopped can't touch state after a new one began.
     private var generation = 0
+    /// Requests waiting for the server's answer, by request id.
+    private var waiting: [String: CheckedContinuation<JSONValue, Error>] = [:]
 
     public init(client: AminoClient) {
         self.client = client
@@ -52,6 +54,7 @@ public actor RealtimeConnection {
         backoffSleep?.cancel()
         socket?.cancel(with: .goingAway, reason: nil)
         socket = nil
+        failWaiting()
         setState(.offline)
     }
 
@@ -97,6 +100,39 @@ public actor RealtimeConnection {
             "ndcId": .int(ndcId),
             "topic": .string(TypingTopic.name(ndcId: ndcId, threadId: threadId, started: true)),
         ])
+    }
+
+    /// Sends a frame and waits for the server's answer to it, matched by request id. Returns the
+    /// answer's "o". Throws the server's error, or a network error when offline or when no answer
+    /// comes in time.
+    public func request(type: Int, payload: [String: JSONValue], timeout: Duration = .seconds(10)) async throws -> JSONValue {
+        let id = nextRequestId()
+        var payload = payload
+        payload["id"] = .string(id)
+        return try await withCheckedThrowingContinuation { continuation in
+            waiting[id] = continuation
+            Task {
+                guard await send(type: type, payload: payload) else {
+                    answer(id, with: .failure(AminoError(.network(.notConnectedToInternet), message: "Not connected. Try again in a moment.")))
+                    return
+                }
+                try? await Task.sleep(for: timeout)
+                answer(id, with: .failure(AminoError(.network(.timedOut), message: "The server didn't answer. Try again.")))
+            }
+        }
+    }
+
+    private func answer(_ id: String, with result: Result<JSONValue, Error>) {
+        waiting.removeValue(forKey: id)?.resume(with: result)
+    }
+
+    /// The socket closed: nothing waiting will get an answer on it.
+    private func failWaiting() {
+        let all = waiting
+        waiting.removeAll()
+        for continuation in all.values {
+            continuation.resume(throwing: AminoError(.network(.networkConnectionLost), message: "The connection dropped. Try again."))
+        }
     }
 
     private func nextRequestId() -> String {
@@ -189,12 +225,16 @@ public actor RealtimeConnection {
                 case .data(let bytes): data = bytes
                 @unknown default: continue
                 }
+                if !waiting.isEmpty, let reply = FrameParser.reply(data), waiting[reply.id] != nil {
+                    answer(reply.id, with: reply.result)
+                }
                 if let event = FrameParser.parse(data) { continuation.yield(event) }
             } catch {
                 break
             }
         }
         task.cancel(with: .goingAway, reason: nil)
+        failWaiting()
         log.info("realtime closed (code \(task.closeCode.rawValue))")
         return Self.sessionWasRejected(task) ? .sessionRejected : .wasOnline
     }

@@ -19,6 +19,11 @@ public final class AminoSession {
     public private(set) var realtimeState: RealtimeState = .offline
     /// Coins in the wallet, once loaded.
     public private(set) var coins: Int?
+    /// What's live in each chat (voice chats and the like).
+    public let lives = LiveBoard()
+    /// Keep the websocket open in the background (set while in a voice chat, which keeps the
+    /// app running through its audio).
+    public var keepsConnectionAlive = false
 
     public let client: AminoClient
     public let realtime: RealtimeConnection
@@ -121,7 +126,9 @@ public final class AminoSession {
     }
 
     /// The app went to the background. iOS drops sockets there anyway; closing it is cleaner.
+    /// A voice chat keeps it open: the app stays running for its audio.
     public func suspend() async {
+        guard !keepsConnectionAlive else { return }
         await realtime.stop()
     }
 
@@ -151,6 +158,7 @@ public final class AminoSession {
                 hasBeenOnline = true
             }
         }
+        if case .live(let live) = event { lives.apply(live) }
         bus.publish(.realtime(event))
     }
 }

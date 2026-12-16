@@ -16,6 +16,8 @@ public enum RealtimeEvent: Sendable {
     case chatNotification(ndcId: Int, threadId: String?, kind: Int)
     /// Who is typing in a chat (t 400 on a users-*-typing-at topic). Needs a typing subscription.
     case typing(ndcId: Int, threadId: String, users: [UserProfile], started: Bool)
+    /// A chat's live session changed (voice chats and the like).
+    case live(LiveEvent)
     /// Anything else, raw.
     case other(type: Int, payload: JSONValue)
 }
@@ -39,6 +41,22 @@ enum FrameParser {
             let topic: String
             let userProfileList: LossyArray<UserProfile>?
         }
+    }
+
+    /// The server's answer to one of our requests: its id, and its "o" or the error it carries.
+    static func reply(_ data: Data) -> (id: String, result: Result<JSONValue, Error>)? {
+        guard let frame = try? JSONDecoder().decode(JSONValue.self, from: data),
+              let o = frame["o"], let id = o["id"]?.string, !id.isEmpty else { return nil }
+        if let exception = o["exception"], exception != .null {
+            let code = exception["code"]?.int ?? 0
+            let message = exception["message"]?.string ?? "Something went wrong (\(code))."
+            return (id, .failure(AminoError(.api(code: code), message: message)))
+        }
+        if frame["t"]?.int == 1 {
+            let code = o["code"]?.int ?? 0
+            return (id, .failure(AminoError(.api(code: code), message: o["message"]?.string ?? "Something went wrong (\(code)).")))
+        }
+        return (id, .success(o))
     }
 
     static func parse(_ data: Data) -> RealtimeEvent? {
@@ -66,6 +84,8 @@ enum FrameParser {
                 users: frame.o.userProfileList?.items ?? [],
                 started: typing.started
             )
+        case 102, 106, 107, 111, 115, 128, 130, 131:
+            if let live = LiveEvent.parse(type: header.t, data: data) { return .live(live) }
         default:
             break
         }

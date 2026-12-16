@@ -25,6 +25,7 @@ usage: amino <command>
   send <ndcId> <threadId> <text...>
   listen [seconds]              print realtime events
   room <ndcId> <threadId>       open a chat: live messages, and each line you type is sent
+  live <ndcId> <threadId> [s]   a chat's live session (voice chat): who's in it, then changes (read-only)
 """
 
 let storeURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -232,6 +233,7 @@ func line(_ message: ChatMessage) -> String {
                 case .message(let m): print("[message x\(m.ndcId) \(m.threadId.prefix(8))] \(line(m))")
                 case .chatNotification(let ndc, let tid, let kind): print("[notification x\(ndc)] thread \(tid ?? "-") kind \(kind)")
                 case .typing(_, let tid, let users, let started): print("[typing \(tid.prefix(8))] \(users.map(\.nickname)) \(started ? "started" : "stopped")")
+                case .live(let live): print("[live \(live.threadId.prefix(8))] \(live)")
                 case .other(let t, _): print("[t \(t)]")
                 }
         }
@@ -275,6 +277,29 @@ func line(_ message: ChatMessage) -> String {
             guard let line else { break }
             await room.send(line)
         }
+
+    case "live":
+        let ndcId = intArg(0, "ndcId"), threadId = arg(1, "threadId")
+        let seconds = args.count > 2 ? Int(args[2]) ?? 5 : 5
+        await session.start()
+        for _ in 0..<100 where session.realtimeState != .online { try await Task.sleep(for: .milliseconds(100)) }
+        guard session.realtimeState == .online else { fail("the websocket didn't connect") }
+        let watcher = session.subscribe { core in
+            switch core {
+            case .realtime(.live(let live)): print("[live] \(live)")
+            case .realtime(.other(let t, let o)) where t != 116 && t != 117: print("[t \(t)] \(o)")
+            default: break
+            }
+        }
+        await session.realtime.enterThread(ndcId: ndcId, threadId: threadId)
+        let members = try await session.realtime.liveMembers(ndcId: ndcId, threadId: threadId)
+        let status = session.lives.status(threadId: threadId)
+        print("live members: \(members.count)")
+        for m in members { print("  \(m.role) \(m.profile.nickname) (\(m.uid)) channelUid \(m.channelUid) crc \(LiveMember.channelUid(forUid: m.uid))") }
+        try await Task.sleep(for: .seconds(seconds))
+        print("status: \(session.lives.status(threadId: threadId).kind), was \(status.kind)")
+        await session.realtime.leaveThread(ndcId: ndcId, threadId: threadId)
+        watcher.cancel()
 
     default:
         print(usage)

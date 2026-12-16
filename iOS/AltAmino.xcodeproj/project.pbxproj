@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		AA00000000000000000000A1 /* AltAminoCore in Frameworks */ = {isa = PBXBuildFile; productRef = AA00000000000000000000A2 /* AltAminoCore */; };
+		AA00000000000000000000A4 /* AltAminoLive in Frameworks */ = {isa = PBXBuildFile; productRef = AA00000000000000000000A5 /* AltAminoLive */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -28,6 +29,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				AA00000000000000000000A1 /* AltAminoCore in Frameworks */,
+				AA00000000000000000000A4 /* AltAminoLive in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -71,6 +73,7 @@
 			name = AltAmino;
 			packageProductDependencies = (
 				AA00000000000000000000A2 /* AltAminoCore */,
+				AA00000000000000000000A5 /* AltAminoLive */,
 			);
 			productName = AltAmino;
 			productReference = AA0000000000000000000003 /* AltAmino.app */;
@@ -179,7 +182,8 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "AltAmino uses the microphone to record voice notes.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "AltAmino uses the microphone for voice notes and voice chats.";
+				INFOPLIST_FILE = Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -209,7 +213,8 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "AltAmino uses the microphone to record voice notes.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "AltAmino uses the microphone for voice notes and voice chats.";
+				INFOPLIST_FILE = Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -259,6 +264,10 @@
 		AA00000000000000000000A2 /* AltAminoCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = AltAminoCore;
+		};
+		AA00000000000000000000A5 /* AltAminoLive */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = AltAminoLive;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
