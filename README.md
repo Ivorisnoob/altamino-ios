@@ -58,7 +58,7 @@ The CLI keeps its session in `~/Library/Application Support/AltAmino/cli-session
 
 ## The app
 
-Tabs: Discover, Communities, Chats. Building an IPA for sideloading: `scripts/build-ipa.sh [out.ipa]`.
+Tabs: Discover, Communities, Chats, Store. Building an IPA for sideloading: `scripts/build-ipa.sh [out.ipa]`.
 
 - **Discover:** suggested communities and search; community pages with join/leave.
 - **Communities:** the grid with unread counts and "Check in to all".
@@ -74,4 +74,7 @@ Tabs: Discover, Communities, Chats. Building an IPA for sideloading: `scripts/bu
 - **Profile:** effects, follow, chat, wall with likes, follower lists, Edit Profile, Settings.
 - **Notifications:** from every community, opening the chat or person.
 
-Not built yet: voice/video calls and live rooms, the Store, quizzes and polls, wikis, avatar frames.
+- **Voice chats:** listen as soon as you open a live chat, go on stage, hosts' controls; LIVE tags in every chat list.
+- **Also:** wikis, the Store, avatar frames, AltMark formatting in posts, bios and chats.
+
+Not built yet: video, avatar and screening rooms, quizzes and polls, push notifications.
