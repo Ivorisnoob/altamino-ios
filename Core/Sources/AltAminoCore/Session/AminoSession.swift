@@ -107,6 +107,11 @@ public final class AminoSession {
         if let wallet = await wallet { coins = wallet }
     }
 
+    /// Reads the wallet again (after buying something).
+    public func refreshWallet() async {
+        if let wallet = try? await client.coins() { coins = wallet }
+    }
+
     // MARK: - App lifecycle
 
     /// The app came to the foreground: reconnect now instead of waiting out the backoff.

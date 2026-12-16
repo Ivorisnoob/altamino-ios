@@ -46,14 +46,26 @@ final class BubbleSkins {
         return skins[id]
     }
 
+    /// Loads a skin by id (a message's bubbleId): asks the server what the bubble is first.
     func load(_ id: String?) async {
-        guard let id, id != ChatBubble.defaultId, !attempted.contains(id), let client else { return }
+        guard let id, id != ChatBubble.defaultId, skins[id] == nil, !attempted.contains(id), let client else { return }
         attempted.insert(id)
         guard let bubble = try? await client.chatBubble(id) else { attempted.remove(id); return }
+        await build(bubble)
+    }
+
+    /// Loads a skin when the bubble is already known (store items).
+    func load(_ bubble: ChatBubble) async {
+        guard skins[bubble.bubbleId] == nil, !attempted.contains(bubble.bubbleId) else { return }
+        attempted.insert(bubble.bubbleId)
+        await build(bubble)
+    }
+
+    private func build(_ bubble: ChatBubble) async {
+        let id = bubble.bubbleId
         guard bubble.isCustom, let url = bubble.resourceURL else { return }
         let skin = await Task.detached(priority: .utility) { () -> BubbleSkin? in
-            guard let (data, _) = try? await URLSession.shared.data(from: url),
-                  let zip = try? ZipReader(data),
+            guard let zip = await StoreAssetCache.zip(url, key: "bubble-\(id)-v\(bubble.version)"),
                   let png = zip.file(endingWith: "background.png"),
                   let image = UIImage(data: png, scale: 2) else { return nil }
             return Self.makeSkin(image: image, bubble: bubble)
@@ -84,5 +96,33 @@ final class BubbleSkins {
         guard value.count >= 6, let int = UInt64(value.prefix(6), radix: 16) else { return false }
         let r = Double((int >> 16) & 0xFF), g = Double((int >> 8) & 0xFF), b = Double(int & 0xFF)
         return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.6
+    }
+}
+
+/// A chat bubble around any content: a store skin when there is one, else the plain bubble with
+/// a tail. Shared by chat rows and the store's previews.
+struct ChatBubbleShell<Content: View>: View {
+    let skin: BubbleSkin?
+    let isMine: Bool
+    var showsTail = true
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        if let skin {
+            content
+                .frame(minWidth: skin.minContentSize.width, minHeight: skin.minContentSize.height, alignment: .leading)
+                .padding(skin.contentInsets)
+                .background(Image(uiImage: skin.image).resizable(capInsets: skin.capInsets, resizingMode: .stretch))
+        } else {
+            content
+                .padding(.vertical, 9)
+                .padding(.horizontal, 13)
+                .padding(isMine ? .trailing : .leading, BubbleShape.tailWidth)
+                .background(
+                    BubbleShape(tail: showsTail, tailOnRight: isMine)
+                        .fill(isMine ? Theme.ownBubble : Theme.otherBubble)
+                        .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
+                )
+        }
     }
 }

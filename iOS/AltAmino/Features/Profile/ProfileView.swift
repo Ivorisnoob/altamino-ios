@@ -49,6 +49,10 @@ private struct ProfileContent: View {
     @State private var confirmSignOut = false
     @State private var followTick = 0
     @State private var editing = false
+    @State private var confirmBlock = false
+    @State private var reporting = false
+    @State private var sharing: URL?
+    @State private var copiedTick = 0
     @FocusState private var composing: Bool
 
     private var profile: UserProfile? { model.profile }
@@ -90,6 +94,60 @@ private struct ProfileContent: View {
         }
         .confirmationDialog("Sign out of AltAmino?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Sign Out", role: .destructive) { Task { await session.signOut() } }
+        }
+        .confirmationDialog(model.isBlocked ? "Unblock \(name)?" : "Block \(name)?", isPresented: $confirmBlock, titleVisibility: .visible) {
+            Button(model.isBlocked ? "Unblock" : "Block", role: model.isBlocked ? nil : .destructive) {
+                Task { await model.toggleBlock() }
+            }
+        } message: {
+            Text(model.isBlocked ? "They'll be able to message you and see your posts again."
+                                 : "They won't be able to message you or follow you. They aren't told.")
+        }
+        .sheet(isPresented: $reporting) {
+            ReportSheet(name: name) { reason, details in await model.report(reason, details: details) }
+        }
+        .sheet(item: $sharing) { url in
+            ShareSheet(items: [url]).presentationDetents([.medium, .large]).ignoresSafeArea()
+        }
+        .sensoryFeedback(.success, trigger: copiedTick)
+    }
+
+    private var name: String { profile?.nickname ?? "this member" }
+
+    // MARK: Menu
+
+    @ViewBuilder private var menuItems: some View {
+        Section {
+            Button {
+                Task { sharing = await model.shareLink() }
+            } label: { Label("Share Profile", systemImage: "square.and.arrow.up") }
+            Button {
+                Task {
+                    if let url = await model.shareLink() {
+                        UIPasteboard.general.url = url
+                        copiedTick += 1
+                    }
+                }
+            } label: { Label("Copy Link", systemImage: "link") }
+            if let aminoId = profile?.aminoId, !aminoId.isEmpty {
+                Button {
+                    UIPasteboard.general.string = aminoId
+                    copiedTick += 1
+                } label: { Label("Copy Amino ID", systemImage: "doc.on.doc") }
+            }
+        }
+        if model.isMe {
+            Section {
+                Button { navigator.push(SettingsRoute()) } label: { Label("Settings", systemImage: "gearshape") }
+                Button(role: .destructive) { confirmSignOut = true } label: { Label("Sign Out", systemImage: "rectangle.portrait.and.arrow.right") }
+            }
+        } else {
+            Section {
+                Button { reporting = true } label: { Label("Report", systemImage: "exclamationmark.bubble") }
+                Button(role: model.isBlocked ? nil : .destructive) { confirmBlock = true } label: {
+                    Label(model.isBlocked ? "Unblock" : "Block", systemImage: model.isBlocked ? "hand.raised.slash" : "hand.raised")
+                }
+            }
         }
     }
 
@@ -139,13 +197,7 @@ private struct ProfileContent: View {
             }
             Spacer()
             Menu {
-                if let aminoId = profile?.aminoId {
-                    Button { UIPasteboard.general.string = aminoId } label: { Label("Copy Amino ID", systemImage: "doc.on.doc") }
-                }
-                if model.isMe {
-                    Button { navigator.push(SettingsRoute()) } label: { Label("Settings", systemImage: "gearshape") }
-                    Button(role: .destructive) { confirmSignOut = true } label: { Label("Sign Out", systemImage: "rectangle.portrait.and.arrow.right") }
-                }
+                menuItems
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 20, weight: .bold))

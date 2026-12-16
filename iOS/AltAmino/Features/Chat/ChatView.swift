@@ -101,6 +101,10 @@ private struct ChatContent: View {
             }
             // Pins the newest message to the bottom, also while older ones are added above.
             .defaultScrollAnchor(.bottom)
+            .pullUpToRefresh {
+                DebugLog.log("chat", "pulled up: refreshing newest")
+                await room.load()
+            }
             .scrollDismissesKeyboard(.interactively)
             .opacity(positioned ? 1 : 0)
             .onAppear { positionAtBottom(proxy) }
@@ -410,7 +414,9 @@ struct ChatInputBar: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .background(.ultraThinMaterial)
+        // Reaches down behind the keyboard too: iOS's floating keyboard has rounded corners,
+        // and the chat showed through them.
+        .background { Rectangle().fill(.ultraThinMaterial).ignoresSafeArea(.all, edges: .bottom) }
         .animation(.snappy, value: typingNames)
         .animation(.snappy, value: replyingTo?.messageId)
         .animation(.snappy, value: showStickers)

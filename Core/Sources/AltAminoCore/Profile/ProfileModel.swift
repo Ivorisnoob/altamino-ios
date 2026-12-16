@@ -14,6 +14,8 @@ public final class ProfileModel {
     public private(set) var wallState: LoadState = .idle
     public private(set) var canLoadMoreWall = true
     public private(set) var isChangingFollow = false
+    /// Whether you have blocked this user (not loaded for your own profile).
+    public private(set) var isBlocked = false
     /// The last action that failed, for a brief message.
     public var actionError: AminoError?
 
@@ -32,6 +34,11 @@ public final class ProfileModel {
     public func load() async {
         guard !state.isLoading else { return }
         state = .loading
+        if !isMe {
+            Task { [client = session.client, uid] in
+                if let blocked = try? await client.blockedUids() { self.isBlocked = blocked.contains(uid) }
+            }
+        }
         async let fresh = session.client.profile(uid: uid, ndcId: ndcId)
         async let comments = session.client.wall(uid: uid, ndcId: ndcId, size: Self.pageSize)
         do {
@@ -125,6 +132,40 @@ public final class ProfileModel {
             let updated = try await session.client.updateProfile(ndcId: ndcId, nickname: nickname, bio: bio, icon: icon)
             profile = updated
             session.didUpdate(updated)
+            return true
+        } catch {
+            actionError = .wrap(error)
+            return false
+        }
+    }
+
+    // MARK: Sharing and safety
+
+    /// A short link to this profile.
+    public func shareLink() async -> URL? {
+        do {
+            return try await session.client.shareLink(objectId: uid, objectType: 0, ndcId: ndcId)
+        } catch {
+            actionError = .wrap(error)
+            return nil
+        }
+    }
+
+    public func toggleBlock() async {
+        let blocking = !isBlocked
+        isBlocked = blocking
+        do {
+            if blocking { try await session.client.block(uid) } else { try await session.client.unblock(uid) }
+            DebugLog.log("profile", "\(blocking ? "blocked" : "unblocked") \(uid.prefix(8))")
+        } catch {
+            isBlocked = !blocking
+            actionError = .wrap(error)
+        }
+    }
+
+    public func report(_ reason: ReportReason, details: String) async -> Bool {
+        do {
+            try await session.client.report(objectId: uid, objectType: 0, reason: reason, message: details, ndcId: ndcId)
             return true
         } catch {
             actionError = .wrap(error)

@@ -56,4 +56,7 @@ public enum APICode {
     public static let viewModeEnabled = 1663
     public static let messageTooLong = 1664
     public static let requestExpired = 10501
+    /// Store purchases.
+    public static let notEnoughCoins = 4300
+    public static let membershipRequired = 4101
 }

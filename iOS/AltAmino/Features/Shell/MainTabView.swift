@@ -59,8 +59,9 @@ struct MainTabView: View {
     @State private var discoverPath = NavigationPath()
     @State private var communitiesPath = NavigationPath()
     @State private var chatsPath = NavigationPath()
+    @State private var storePath = NavigationPath()
 
-    enum Tab { case discover, communities, chats }
+    enum Tab { case discover, communities, chats, store }
 
     var body: some View {
         TabView(selection: $tab) {
@@ -68,6 +69,7 @@ struct MainTabView: View {
                 DiscoverView()
                     .withAppDestinations()
             }
+            .handlesAppLinks(Navigator(path: $discoverPath))
             .environment(\.navigator, Navigator(path: $discoverPath))
             .tabItem { Label("Discover", systemImage: "safari.fill") }
             .tag(Tab.discover)
@@ -76,6 +78,7 @@ struct MainTabView: View {
                 CommunitiesView()
                     .withAppDestinations()
             }
+            .handlesAppLinks(Navigator(path: $communitiesPath))
             .environment(\.navigator, Navigator(path: $communitiesPath))
             .tabItem { Label("Communities", systemImage: "square.grid.2x2.fill") }
             .tag(Tab.communities)
@@ -84,10 +87,20 @@ struct MainTabView: View {
                 ChatsView()
                     .withAppDestinations()
             }
+            .handlesAppLinks(Navigator(path: $chatsPath))
             .environment(\.navigator, Navigator(path: $chatsPath))
             .tabItem { Label("Chats", systemImage: "bubble.left.and.bubble.right.fill") }
             .badge(inbox.totalUnread)
             .tag(Tab.chats)
+
+            NavigationStack(path: $storePath) {
+                StoreView()
+                    .withAppDestinations()
+            }
+            .handlesAppLinks(Navigator(path: $storePath))
+            .environment(\.navigator, Navigator(path: $storePath))
+            .tabItem { Label("Store", systemImage: "storefront.fill") }
+            .tag(Tab.store)
         }
     }
 }
@@ -118,6 +131,9 @@ extension View {
         }
         .navigationDestination(for: ChatSettings.self) { settings in
             ChatSettingsView(settings: settings)
+        }
+        .navigationDestination(for: StoreSectionRoute.self) { route in
+            StoreSectionView(route: route)
         }
     }
 }

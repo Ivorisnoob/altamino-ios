@@ -20,6 +20,7 @@ struct RootView: View {
     @Environment(AminoSession.self) private var session
     @Environment(\.scenePhase) private var scenePhase
     @State private var inbox: ChatInbox?
+    @State private var store: StoreModel?
 
     var body: some View {
         Group {
@@ -28,9 +29,10 @@ struct RootView: View {
                 LoginView()
                     .transition(.opacity)
             case .signedIn:
-                if let inbox {
+                if let inbox, let store {
                     MainTabView()
                         .environment(inbox)
+                        .environment(store)
                         .transition(.opacity)
                 } else {
                     Theme.background.ignoresSafeArea()
@@ -49,9 +51,11 @@ struct RootView: View {
             case .signedIn:
                 let fresh = ChatInbox(session: session)
                 inbox = fresh
+                store = StoreModel(session: session)
                 Task { await fresh.load() }
             case .signedOut:
                 inbox = nil
+                store = nil
             }
         }
         .onChange(of: scenePhase) { _, phase in

@@ -43,6 +43,7 @@ struct MessageRow: View {
         }
         .padding(.horizontal, 10)
         .padding(.top, model.showsAvatar ? 8 : 2)
+        .swipeToReply(enabled: model.entry.delivery == .sent, onReply: onReply)
         .background(isHighlighted ? Theme.accent.opacity(0.18) : .clear)
         .contextMenu {
             if model.entry.delivery == .sent {
@@ -171,35 +172,10 @@ struct MessageRow: View {
     }
 
     /// The bubble around any content: the sender's skin when they have one, else the plain bubble with a tail.
-    @ViewBuilder private func bubbleShell<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        if let skin {
-            content()
-                .frame(minWidth: skin.minContentSize.width, minHeight: skin.minContentSize.height, alignment: .leading)
-                .padding(skin.contentInsets)
-                .background(
-                    Image(uiImage: skin.image)
-                        .resizable(capInsets: skin.capInsets, resizingMode: .stretch)
-                )
-                .opacity(model.entry.delivery == .sending ? 0.7 : 1)
-                .task(id: model.message.bubbleId) { await BubbleSkins.shared.load(model.message.bubbleId) }
-        } else {
-            plainShell(content)
-                .task(id: model.message.bubbleId) { await BubbleSkins.shared.load(model.message.bubbleId) }
-        }
-    }
-
-    private func plainShell<Content: View>(_ content: () -> Content) -> some View {
-        let tail = model.showsAvatar
-        return content()
-        .padding(.vertical, 9)
-        .padding(.horizontal, 13)
-        .padding(model.isMine ? .trailing : .leading, BubbleShape.tailWidth)
-        .background(
-            BubbleShape(tail: tail, tailOnRight: model.isMine)
-                .fill(model.isMine ? Theme.ownBubble : Theme.otherBubble)
-                .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
-        )
-        .opacity(model.entry.delivery == .sending ? 0.7 : 1)
+    private func bubbleShell<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        ChatBubbleShell(skin: skin, isMine: model.isMine, showsTail: model.showsAvatar, content: content)
+            .opacity(model.entry.delivery == .sending ? 0.7 : 1)
+            .task(id: model.message.bubbleId) { await BubbleSkins.shared.load(model.message.bubbleId) }
     }
 
     @ViewBuilder private var deliveryMark: some View {

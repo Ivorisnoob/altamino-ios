@@ -30,6 +30,7 @@ enum AltMark {
             out.addAttribute(.link, value: url, range: range)
             out.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: range)
         }
+        LinkDetector.addLinks(to: out) // bare URLs and ndc:// links in the text
         cache.setObject(out, forKey: key)
         return out
     }
@@ -63,7 +64,7 @@ struct MarkText: View {
     }
 
     private var plain: some View {
-        Text(LinkedText.attributed(raw, color: color))
+        Text(LinkDetector.attributed(raw))
             .font(.system(size: size, weight: Font.Weight(weight)))
             .foregroundStyle(color)
             .tint(color)

@@ -98,6 +98,28 @@ func line(_ message: ChatMessage) -> String {
             print("no chat yet")
         }
 
+    case "store":
+        // amino store [groupId]: the store's sections, or every item of one section
+        if let group = args.first {
+            for item in try await client.storeItems(groupId: group, size: 50) {
+                print("\(item.objectId.prefix(8))  \(item.name)  \(item.price)  owned=\(item.isOwned) new=\(item.isNew) frame=\(item.frame != nil) bubble=\(item.bubble != nil)")
+            }
+        } else {
+            for section in try await client.storeSections() {
+                print("\(section.groupId)  \(section.name)  \(section.count) items, preview \(section.preview.count)")
+            }
+            print("bubble in use: \(try await client.currentChatBubbleId(ndcId: 0) ?? "default")")
+        }
+
+    case "resolve":
+        // amino resolve <url>: where a share link or ndc:// link leads
+        let url = URL(string: arg(0, "url"))!
+        if let link = AppLink(url) { print("deep link: \(link)") } else { print("server: \(String(describing: try await client.resolveLink(url)))") }
+
+    case "share":
+        // amino share <ndcId> <objectType> <objectId>: a share link
+        print(String(describing: try await client.shareLink(objectId: arg(2, "objectId"), objectType: intArg(1, "objectType"), ndcId: intArg(0, "ndcId"))))
+
     case "get":
         // amino get <path> [key=value ...]: raw GET, prints the JSON (read-only, for exploring the API)
         guard let path = args.first else { fail("usage: amino get <path> [key=value ...]") }
