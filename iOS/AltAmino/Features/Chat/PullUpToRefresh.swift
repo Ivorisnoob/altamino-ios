@@ -14,16 +14,16 @@ private struct PullUpToRefresh: ViewModifier {
     @State private var pull: CGFloat = 0
     @State private var isRefreshing = false
     @State private var didRefresh = 0
-    /// Overscroll already resists the finger, so a short distance is plenty.
-    private let threshold: CGFloat = 34
+    private let threshold: CGFloat = 44
 
     func body(content: Content) -> some View {
         if #available(iOS 18, *) {
             content
                 .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                    let maxOffset = max(-geometry.contentInsets.top,
-                                        geometry.contentSize.height + geometry.contentInsets.bottom - geometry.containerSize.height)
-                    return max(0, geometry.contentOffset.y - maxOffset)
+                    // How far the content's end has been pulled above the visible bottom edge (the
+                    // edge above the composer). Measured on UIKit: at rest this is exactly 0.
+                    let visibleBottom = geometry.visibleRect.maxY - geometry.contentInsets.bottom
+                    return max(0, visibleBottom - max(geometry.contentSize.height, geometry.containerSize.height))
                 } action: { _, value in
                     pull = value
                 }

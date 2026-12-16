@@ -66,6 +66,7 @@ struct ChatsView: View {
                 }
             }
             .padding(.vertical, 12)
+            .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
         .frame(width: 66)
@@ -85,13 +86,16 @@ struct ChatsView: View {
             .foregroundStyle(selected ? .white : Theme.secondaryText)
             .background(selected ? .white.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(alignment: .topTrailing) {
+                // Inside the button: the rail's scroll view clips anything past its edge.
                 if unread > 0 {
-                    Text("\(unread)")
-                        .font(.system(size: 10, weight: .bold))
+                    Text(unread > 99 ? "99+" : "\(unread)")
+                        .font(.system(size: 10, weight: .bold).monospacedDigit())
+                        .padding(.horizontal, 4)
                         .frame(minWidth: 17, minHeight: 17)
-                        .background(Theme.unreadRed, in: Circle())
+                        .background(Theme.unreadRed, in: Capsule())
+                        .overlay(Capsule().strokeBorder(Theme.background, lineWidth: 1.5))
                         .foregroundStyle(.white)
-                        .offset(x: 2, y: -2)
+                        .fixedSize()
                 }
             }
         }
