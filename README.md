@@ -2,6 +2,17 @@
 
 A native client for AltAmino, built from scratch.
 
+## Install
+
+Add this source in SideStore or AltStore (Sources → +), then install AltAmino from it:
+
+```
+https://raw.githubusercontent.com/Ivorisnoob/altamino-ios/main/source.json
+```
+
+New versions show up there as updates. The IPA is also attached to each
+[release](https://github.com/Ivorisnoob/altamino-ios/releases).
+
 ## Layout
 
 - `Core/`: a Swift package shared by every app.

@@ -1,0 +1,45 @@
+{
+  "name": "AltAmino",
+  "identifier": "top.altamino.source",
+  "subtitle": "The native AltAmino app for iPhone.",
+  "description": "Official builds of AltAmino for iOS. Add this source to SideStore or AltStore to install the app and get new versions as they come out.",
+  "iconURL": "https://raw.githubusercontent.com/Ivorisnoob/altamino-ios/main/iOS/AltAmino/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+  "website": "https://github.com/Ivorisnoob/altamino-ios",
+  "tintColor": "#5C7CFA",
+  "apps": [
+    {
+      "name": "AltAmino",
+      "bundleIdentifier": "top.altamino.app",
+      "developerName": "Ivorisnoob",
+      "subtitle": "A native client for AltAmino.",
+      "localizedDescription": "A native client for AltAmino, built from scratch: communities, chats, voice chats, posts, wikis, profiles, stickers and the store.",
+      "iconURL": "https://raw.githubusercontent.com/Ivorisnoob/altamino-ios/main/iOS/AltAmino/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+      "tintColor": "#5C7CFA",
+      "category": "social",
+      "screenshots": [],
+      "versions": [
+        {
+          "version": "0.1",
+          "buildVersion": "30",
+          "date": "2026-12-16T15:06:44Z",
+          "localizedDescription": "First release.",
+          "downloadURL": "https://github.com/Ivorisnoob/altamino-ios/releases/download/v0.1/AltAmino-0.1.ipa",
+          "size": 13613311,
+          "minOSVersion": "17.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSMicrophoneUsageDescription": "AltAmino uses the microphone for voice notes and voice chats."
+        }
+      },
+      "version": "0.1",
+      "versionDate": "2026-12-16T15:06:44Z",
+      "versionDescription": "First release.",
+      "downloadURL": "https://github.com/Ivorisnoob/altamino-ios/releases/download/v0.1/AltAmino-0.1.ipa",
+      "size": 13613311
+    }
+  ],
+  "news": []
+}
