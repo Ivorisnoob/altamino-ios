@@ -126,8 +126,10 @@ struct MarkTextView: UIViewRepresentable {
         view.delegate = context.coordinator
         view.layoutManager.delegate = AAInvisiblesHider() // invisible characters stay invisible
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        // Links open on a plain tap, in every text view. UIKit's own link handling in selectable
+        // views lost to text selection (a tap on a link started selecting instead).
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped(_:)))
-        tap.cancelsTouchesInView = false
+        tap.delegate = context.coordinator
         view.addGestureRecognizer(tap)
         return view
     }
@@ -159,11 +161,11 @@ struct MarkTextView: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(open: open) }
 
-    final class Coordinator: NSObject, UITextViewDelegate {
+    final class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate {
         var open: (URL) -> Void
         init(open: @escaping (URL) -> Void) { self.open = open }
 
-        // Selectable views: link taps go through the app instead of straight to Safari.
+        // Links reached another way (VoiceOver, keyboard) go through the app too, not to Safari.
         func textView(_ textView: UITextView, primaryActionFor textItem: UITextItem, defaultAction: UIAction) -> UIAction? {
             if case .link(let url) = textItem.content {
                 return UIAction { [weak self] _ in self?.open(url) }
@@ -171,19 +173,42 @@ struct MarkTextView: UIViewRepresentable {
             return defaultAction
         }
 
-        // Non-selectable views (chat bubbles) don't track links themselves.
         @objc func tapped(_ gesture: UITapGestureRecognizer) {
-            guard let view = gesture.view as? UITextView, !view.isSelectable else { return }
-            var point = gesture.location(in: view)
-            point.x -= view.textContainerInset.left
-            point.y -= view.textContainerInset.top
+            guard let view = gesture.view as? UITextView, let url = Self.link(at: gesture.location(in: view), in: view) else { return }
+            open(url)
+        }
+
+        /// Only a tap that lands on a link is ours; anywhere else the text view behaves as usual.
+        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            guard let view = gesture.view as? UITextView else { return false }
+            return Self.link(at: gesture.location(in: view), in: view) != nil
+        }
+
+        /// The text view's own gestures (selection, its link handling) wait for ours, so a tap on
+        /// a link opens it once and never starts a selection. Long presses still select.
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            other.view === gesture.view && !(other is UILongPressGestureRecognizer)
+        }
+
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            other.view !== gesture.view // scroll views and SwiftUI taps around the text
+        }
+
+        /// The link under a point, with a few points of slack around the glyph for fingers.
+        static func link(at location: CGPoint, in view: UITextView) -> URL? {
+            guard view.textStorage.length > 0 else { return nil }
+            let point = CGPoint(x: location.x - view.textContainerInset.left, y: location.y - view.textContainerInset.top)
             let layout = view.layoutManager
             let glyph = layout.glyphIndex(for: point, in: view.textContainer)
-            guard layout.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: view.textContainer).contains(point) else { return }
+            let rect = layout.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: view.textContainer)
+            guard rect.insetBy(dx: -6, dy: -6).contains(point) else { return nil }
             let index = layout.characterIndexForGlyph(at: glyph)
-            guard index < view.textStorage.length,
-                  let url = view.textStorage.attribute(.link, at: index, effectiveRange: nil) as? URL else { return }
-            open(url)
+            guard index < view.textStorage.length else { return nil }
+            switch view.textStorage.attribute(.link, at: index, effectiveRange: nil) {
+            case let url as URL: return url
+            case let string as String: return URL(string: string)
+            default: return nil
+            }
         }
     }
 }

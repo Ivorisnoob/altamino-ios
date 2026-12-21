@@ -184,7 +184,8 @@ func line(_ message: ChatMessage) -> String {
         let folder = args.count > 1 ? args[1] : WikiCategory.rootId
         for c in catalog.children(of: folder) { print("📁 \(c.label)  \(c.itemsCount) entries  \(c.subcategoriesCount) folders  \(c.categoryId)") }
         if let all = catalog.allEntries { print("📚 \(all.label)  \(all.itemsCount)") }
-        for w in try await client.wikis(ndcId: ndc, categoryId: folder, size: 5).posts {
+        for w in try await client.wikis(ndcId: ndc, categoryId: folder, start: Int(ProcessInfo.processInfo.environment["START"] ?? "0") ?? 0,
+                                         size: Int(ProcessInfo.processInfo.environment["SIZE"] ?? "5") ?? 5).posts {
             print("• \(w.postId)  \(w.title)  by \(w.author?.nickname ?? "?")  ♥\(w.likes)  props \(w.props.map { "\($0.title)=\($0.value)(\($0.kind))" })  keywords \(w.keywords)  cover \(w.cover != nil)")
         }
 
@@ -213,7 +214,7 @@ func line(_ message: ChatMessage) -> String {
         guard args.count > 1 else { fail("usage: amino wiki <ndcId> <itemId>") }
         let w = try await client.post(ndcId: intArg(0, "ndcId"), id: args[1], kind: .wiki)
         print("\(w.title) [\(w.kind)]  by \(w.author?.nickname ?? "?")  ♥\(w.likes) 💬\(w.commentsCount)  media \(w.media.count)  bg \(w.backgroundColor ?? "-")  bgImage \(w.backgroundImage != nil)  curated \(w.isCurated)  inMyFavorites \(w.inMyFavorites.map(String.init) ?? "-")")
-        print(String(w.content.prefix(200)))
+        print(ProcessInfo.processInfo.environment["FULL"] != nil ? w.content : String(w.content.prefix(200)))
         for c in try await client.postComments(ndcId: w.ndcId, id: w.postId, kind: .wiki, size: 3) { print("  💬 \(c.author?.nickname ?? "?"): \(c.content.prefix(60))") }
 
     case "pack":
