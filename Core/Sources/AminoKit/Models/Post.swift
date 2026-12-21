@@ -30,6 +30,12 @@ public struct Post: Sendable, Hashable, Identifiable, Decodable {
     public var keywords: [String]
     /// Wiki only: the entry's background colour (#RRGGBB).
     public var backgroundColor: String?
+    /// Wiki only: a picture behind the entry.
+    public var backgroundImage: URL?
+    /// Wiki only: approved for the catalog. Only these can be saved by other members.
+    public var isCurated: Bool
+    /// Wiki only: on your Wikis tab (yours, or saved). nil until the entry itself is loaded.
+    public var inMyFavorites: Bool?
     /// Coins people gave the post ("props").
     public var tip: TipInfo
 
@@ -63,6 +69,9 @@ public struct Post: Sendable, Hashable, Identifiable, Decodable {
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         let style = extensions?.object("style")
         backgroundColor = style?.nonEmptyString("backgroundColor")
+        backgroundImage = style?.media("backgroundMediaList").first { $0.isImage && $0.url != nil }?.url
+        // The server shows a curated entry's author with role 254 and keeps the real one here.
+        isCurated = c.object("author")?.contains(AnyKey("catalogAuthorRole")) ?? false
         tip = c.value("tipInfo", TipInfo.self) ?? TipInfo()
         cover = style?.media("coverMediaList").first { $0.url != nil }?.url
             ?? c.object("metadata")?.url("coverImage")
@@ -121,8 +130,8 @@ public struct Tipper: Sendable, Hashable, Identifiable, Decodable {
 }
 
 /// One row of a wiki entry's details.
-public struct WikiProperty: Sendable, Hashable, Decodable {
-    public enum Kind: String, Sendable, Hashable {
+public struct WikiProperty: Sendable, Hashable, Codable {
+    public enum Kind: String, Sendable, Hashable, Codable, CaseIterable {
         case text, date
         case stars = "levelStar"
         case hearts = "levelHeart"
@@ -138,11 +147,24 @@ public struct WikiProperty: Sendable, Hashable, Decodable {
         kind == .text || kind == .date ? nil : Int(value).map { min(5, max(0, $0)) }
     }
 
+    public init(title: String, kind: Kind, value: String) {
+        self.title = title
+        self.kind = kind
+        self.value = value
+    }
+
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: AnyKey.self)
         title = c.string("title") ?? ""
         kind = c.string("type").flatMap(Kind.init(rawValue:)) ?? .text
         value = c.string("value") ?? c.int("value").map(String.init) ?? ""
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: AnyKey.self)
+        try c.encode(title, forKey: AnyKey("title"))
+        try c.encode(kind.rawValue, forKey: AnyKey("type"))
+        try c.encode(value, forKey: AnyKey("value"))
     }
 }
 

@@ -110,6 +110,10 @@ struct MainTabView: View {
             }
         }
         .animation(.snappy, value: live.showsFloatingWindow)
+        // A check-in anywhere can open the day's Lucky Draw.
+        .sheet(item: Bindable(inbox.checkIns).offer) { offer in
+            LuckyDrawSheet(checkIns: inbox.checkIns, offer: offer)
+        }
         .alert("Voice chat", isPresented: Binding(get: { live.notice != nil }, set: { if !$0 { live.notice = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(live.notice ?? "") }

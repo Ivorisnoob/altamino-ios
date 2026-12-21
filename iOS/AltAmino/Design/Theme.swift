@@ -16,10 +16,20 @@ enum Theme {
     static let ownBubble = Color(hex: "#6294E6")    // default "Chat Bubble Style"
     static let otherBubble = Color(hex: "#F4F4F6")
     static let leaderTag = Color(hex: "#4CD3B3")
+    /// The coin colour as one flat colour, for glows and tints.
+    static let coin = Color(hex: "#F4B740")
     static let gold = LinearGradient(colors: [Color(hex: "#FFE38A"), Color(hex: "#E9B23C")], startPoint: .top, endPoint: .bottom)
 }
 
 extension Color {
+    /// "#RRGGBB", for sending a colour to the server.
+    var hexString: String {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(self).getRed(&r, green: &g, blue: &b, alpha: &a)
+        let byte = { (v: CGFloat) in Int((min(1, max(0, v)) * 255).rounded()) }
+        return String(format: "#%02X%02X%02X", byte(r), byte(g), byte(b))
+    }
+
     /// "#RRGGBB" or "#RRGGBBAA"; anything else is grey.
     init(hex: String) {
         var value = hex.trimmingCharacters(in: .whitespaces)

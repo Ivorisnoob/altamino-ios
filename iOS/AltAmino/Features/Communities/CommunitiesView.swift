@@ -46,26 +46,46 @@ struct CommunitiesView: View {
         .sensoryFeedback(.success, trigger: checkInTick)
     }
 
+    /// Check in to all, then the day's Lucky Draw while it's still open.
     @ViewBuilder private var checkInButton: some View {
-        let remaining = inbox.communitiesToCheckIn.count
-        Button {
-            Task {
-                await inbox.checkInToAll()
-                checkInTick += 1
+        let checkIns = inbox.checkIns
+        let remaining = checkIns.remaining(in: inbox.communities).count
+        let drawFrom = remaining == 0 ? inbox.communities.first { checkIns.hasCheckedIn($0.ndcId) } : nil
+        if let drawFrom, checkIns.luckyDraw == .available {
+            Button { checkIns.offerLuckyDraw(ndcId: drawFrom.ndcId) } label: {
+                Label("Lucky Draw", systemImage: "gift.fill")
+                    .font(.subheadline.weight(.heavy))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 14)
+                    .frame(height: 36)
+                    .background(Theme.gold, in: Capsule())
             }
-        } label: {
-            HStack(spacing: 6) {
-                if inbox.isCheckingIn { ProgressView().controlSize(.small).tint(.white) }
-                Text(remaining == 0 && !inbox.communities.isEmpty ? "Checked in ✓" : "Check in to all (\(remaining))")
+            .buttonStyle(PressableStyle())
+            .transition(.scale.combined(with: .opacity))
+        } else {
+            Button {
+                Task {
+                    await checkIns.checkInToAll(inbox.communities)
+                    checkInTick += 1
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    if checkIns.isCheckingIn { ProgressView().controlSize(.small).tint(.white) }
+                    Text(remaining == 0 && !inbox.communities.isEmpty ? "Checked in ✓" : "Check in to all (\(remaining))")
+                }
+                .font(.subheadline.weight(.bold))
+                .padding(.horizontal, 14)
+                .frame(height: 36)
+                .background(Theme.purple.opacity(remaining == 0 ? 0.45 : 1), in: Capsule())
             }
-            .font(.subheadline.weight(.bold))
-            .padding(.horizontal, 14)
-            .frame(height: 36)
-            .background(Theme.purple.opacity(remaining == 0 ? 0.45 : 1), in: Capsule())
+            .buttonStyle(.plain)
+            .disabled(remaining == 0 || checkIns.isCheckingIn)
+            .animation(.snappy, value: remaining)
+            // After a relaunch this device doesn't know whether today's draw was played.
+            .task(id: drawFrom?.ndcId) {
+                if let drawFrom { await checkIns.refreshLuckyDraw(ndcId: drawFrom.ndcId) }
+            }
         }
-        .buttonStyle(.plain)
-        .disabled(remaining == 0 || inbox.isCheckingIn)
-        .animation(.snappy, value: remaining)
     }
 
     @ViewBuilder private var placeholder: some View {

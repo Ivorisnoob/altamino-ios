@@ -100,17 +100,6 @@ extension AminoClient {
         })
     }
 
-    /// Checks in to a community for today. Returns false if already checked in today.
-    @discardableResult
-    public func checkIn(ndcId: Int) async throws -> Bool {
-        do {
-            try await perform(.action(.post, "/x\(ndcId)/s/check-in", body: ["timezone": .int(TimeZone.current.secondsFromGMT() / 60)]))
-            return true
-        } catch let error as AminoError where error.code == 2601 {
-            return false
-        }
-    }
-
     /// Communities matching a search.
     public func searchCommunities(_ query: String, start: Int = 0, size: Int = 25) async throws -> [Community] {
         try await perform(.list("/g/s/community/search", query: [("q", query), ("language", "en"), ("start", "\(start)"), ("size", "\(size)")], key: "communityList"))
@@ -144,19 +133,21 @@ extension AminoClient {
 
     /// One post or wiki entry, fresh.
     public func post(ndcId: Int, id: String, kind: Post.Kind = .blog) async throws -> Post {
-        try await perform(.field("/x\(ndcId)/s/\(kind.path)/\(id)", key: kind.path))
+        try await perform(Endpoint<Post>(.get, "/x\(ndcId)/s/\(kind.path)/\(id)") { data in
+            let answer = try ResponseReader.decode(data)
+            guard var post = answer.value(kind.path, Post.self) else {
+                throw AminoError(.decoding, message: "The server's answer had no \(kind.path).")
+            }
+            // Wikis only: whether it's on your Wikis tab.
+            post.inMyFavorites = answer.bool("inMyFavorites")
+            return post
+        })
     }
 
     /// Publishes a post. Pictures are uploaded first; each is shown where the text has its
     /// [IMG=key], and ones the text doesn't place go after it.
     public func createPost(ndcId: Int, title: String, content: String, images: [PostImage]) async throws {
-        var media: [JSONValue] = []
-        var body = content
-        for image in images {
-            let url = try await uploadImage(image.jpeg)
-            media.append([100, .string(url.absoluteString), nil, .string(image.key)])
-            if !body.localizedCaseInsensitiveContains("[IMG=\(image.key)]") { body += "\n[IMG=\(image.key)]" }
-        }
+        let (body, media) = try await uploadPostMedia(content: content, images: images)
         try await perform(.action(.post, "/x\(ndcId)/s/blog", body: [
             "type": 0,
             "title": .string(title),
@@ -165,6 +156,39 @@ extension AminoClient {
             "extensions": ["fansOnly": false],
             "eventSource": "GlobalComposeMenu",
         ]))
+    }
+
+    /// Saves changes to your own post or wiki entry. `keeping` is the media already on it that
+    /// stays; new pictures are uploaded and added. Wiki details and colour are wiki-only.
+    public func editPost(_ post: Post, title: String, content: String, keeping: [MediaItem], images: [PostImage],
+                         wiki: WikiStyle? = nil) async throws -> Post {
+        let (text, added) = try await uploadPostMedia(content: content, images: images)
+        var body: [String: JSONValue] = [
+            post.isWiki ? "label" : "title": .string(title),
+            "content": .string(text),
+            "mediaList": .array(keeping.map(\.json) + added),
+            "eventSource": "PostDetailView",
+        ]
+        if let wiki { body["extensions"] = wiki.extensions }
+        return try await perform(.field("/x\(post.ndcId)/s/\(post.kind.path)/\(post.postId)", method: .post, body: body, key: post.kind.path))
+    }
+
+    /// Deletes your own post or wiki entry.
+    public func deletePost(_ post: Post) async throws {
+        try await perform(.action(.delete, "/x\(post.ndcId)/s/\(post.kind.path)/\(post.postId)"))
+    }
+
+    /// Uploads a post's new pictures and returns the text, with a tag added at the end for each
+    /// picture the text doesn't place, and their mediaList entries.
+    func uploadPostMedia(content: String, images: [PostImage]) async throws -> (String, [JSONValue]) {
+        var media: [JSONValue] = []
+        var body = content
+        for image in images {
+            let url = try await uploadImage(image.jpeg)
+            media.append(MediaItem(url: url, key: image.key).json)
+            if !body.localizedCaseInsensitiveContains(image.tag) { body += "\n\(image.tag)" }
+        }
+        return (body, media)
     }
 
     public func setPostLiked(_ liked: Bool, ndcId: Int, id: String, kind: Post.Kind = .blog) async throws {
@@ -421,24 +445,5 @@ extension AminoClient {
     /// A fresh clientRefId for a message about to be sent.
     public nonisolated static func makeClientRefId() -> Int {
         Int.random(in: 100_000_000...999_999_999)
-    }
-}
-
-// MARK: - Wiki
-
-extension AminoClient {
-    /// The community's wiki folders.
-    public func wikiCatalog(ndcId: Int) async throws -> WikiCatalog {
-        try await perform(.whole("/x\(ndcId)/s/item-category"))
-    }
-
-    /// Entries in one folder (or the root's curated entries, or All Entries).
-    public func wikis(ndcId: Int, categoryId: String, start: Int = 0, size: Int = 25) async throws -> PostPage {
-        try await perform(.whole("/x\(ndcId)/s/item-category/\(categoryId)/list", query: [("start", "\(start)"), ("size", "\(size)")]))
-    }
-
-    /// A member's Wikis tab: their own entries and saved ones, pinned first.
-    public func userWikis(ndcId: Int, uid: String, start: Int = 0, size: Int = 25) async throws -> [Post] {
-        try await perform(.list("/x\(ndcId)/s/item", query: [("type", "user-all"), ("q", uid), ("start", "\(start)"), ("size", "\(size)")], key: "itemList"))
     }
 }

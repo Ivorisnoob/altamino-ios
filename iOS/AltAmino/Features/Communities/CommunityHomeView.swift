@@ -17,7 +17,8 @@ struct CommunityHomeView: View {
     @State private var collapsed = false
     @State private var showsMenu = false
     @State private var showsActivity = false
-    @State private var composing = false
+    @State private var composing: ComposeKind?
+    @State private var choosingCompose = false
     @State private var isJoining = false
     @State private var confirmLeave = false
     @State private var error: String?
@@ -64,7 +65,8 @@ struct CommunityHomeView: View {
                     }
                 CommunityTabStrip(tabs: tabs, selection: current, theme: theme, onSelect: select)
                     .opacity(collapsed ? 0 : 1)
-                CommunityPageView(home: home, page: current, joined: joined, theme: theme, compose: { composing = true })
+                CommunityPageView(home: home, page: current, joined: joined, theme: theme,
+                                  compose: { composing = .post }, composeWiki: { composing = .wiki })
                     .padding(.bottom, 120)
             }
         }
@@ -108,8 +110,19 @@ struct CommunityHomeView: View {
                 navigator.push(ProfileRoute(uid: person.uid, ndcId: community.ndcId, preview: person))
             }
         }
-        .sheet(isPresented: $composing) {
-            ComposePostView(feed: home.latest, communityName: home.community.name)
+        .sheet(item: $composing) { kind in
+            switch kind {
+            case .post:
+                ComposePostView(feed: home.latest, communityName: home.community.name)
+            case .wiki:
+                ComposePostView(target: .wiki(ndcId: home.ndcId, onPublished: { entry in navigator.push(PostRoute(post: entry)) }),
+                                communityName: home.community.name)
+            }
+        }
+        // The + in the bar: what to write.
+        .confirmationDialog("Create", isPresented: $choosingCompose) {
+            Button("Blog Post") { composing = .post }
+            Button("Wiki Entry") { composing = .wiki }
         }
     }
 
@@ -118,7 +131,7 @@ struct CommunityHomeView: View {
             CommunityBottomBar(home: home, theme: theme,
                                onMenu: { withAnimation(.snappy) { showsMenu = true } },
                                onOnline: { showsActivity = true },
-                               onCompose: { composing = true },
+                               onCompose: { choosingCompose = true },
                                onChats: { select(.myChats) },
                                onMe: {
                                    guard let uid = session.uid else { return }
@@ -174,6 +187,12 @@ struct CommunityHomeView: View {
         }
         await info
     }
+}
+
+/// What the compose sheet writes.
+private enum ComposeKind: Identifiable {
+    case post, wiki
+    var id: Self { self }
 }
 
 /// The colours a community page is drawn in, from its theme colour.

@@ -185,14 +185,19 @@ func line(_ message: ChatMessage) -> String {
         for c in catalog.children(of: folder) { print("📁 \(c.label)  \(c.itemsCount) entries  \(c.subcategoriesCount) folders  \(c.categoryId)") }
         if let all = catalog.allEntries { print("📚 \(all.label)  \(all.itemsCount)") }
         for w in try await client.wikis(ndcId: ndc, categoryId: folder, size: 5).posts {
-            print("• \(w.title)  by \(w.author?.nickname ?? "?")  ♥\(w.likes)  props \(w.props.map { "\($0.title)=\($0.value)(\($0.kind))" })  keywords \(w.keywords)  cover \(w.cover != nil)")
+            print("• \(w.postId)  \(w.title)  by \(w.author?.nickname ?? "?")  ♥\(w.likes)  props \(w.props.map { "\($0.title)=\($0.value)(\($0.kind))" })  keywords \(w.keywords)  cover \(w.cover != nil)")
         }
+
+    case "checkin-status":
+        // amino checkin-status <ndcId>: today's check-in and Lucky Draw state (read-only)
+        let s = try await client.checkInStatus(ndcId: intArg(0, "ndcId"))
+        print("checked in today \(s.hasCheckedInToday)  streak \(s.streak)  lucky draw open \(s.canPlayLuckyDraw.map(String.init) ?? "?")")
 
     case "wiki":
         // amino wiki <ndcId> <itemId>: one entry (read-only)
         guard args.count > 1 else { fail("usage: amino wiki <ndcId> <itemId>") }
         let w = try await client.post(ndcId: intArg(0, "ndcId"), id: args[1], kind: .wiki)
-        print("\(w.title) [\(w.kind)]  by \(w.author?.nickname ?? "?")  ♥\(w.likes) 💬\(w.commentsCount)  media \(w.media.count)  bg \(w.backgroundColor ?? "-")")
+        print("\(w.title) [\(w.kind)]  by \(w.author?.nickname ?? "?")  ♥\(w.likes) 💬\(w.commentsCount)  media \(w.media.count)  bg \(w.backgroundColor ?? "-")  bgImage \(w.backgroundImage != nil)  curated \(w.isCurated)  inMyFavorites \(w.inMyFavorites.map(String.init) ?? "-")")
         print(String(w.content.prefix(200)))
         for c in try await client.postComments(ndcId: w.ndcId, id: w.postId, kind: .wiki, size: 3) { print("  💬 \(c.author?.nickname ?? "?"): \(c.content.prefix(60))") }
 

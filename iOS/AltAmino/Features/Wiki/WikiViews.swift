@@ -10,10 +10,26 @@ struct WikiFolderRoute: Hashable {
 
 /// The community's Wiki tab: its folders, All Entries, then the curated entries.
 struct WikiCatalogSection: View {
+    @Environment(AminoSession.self) private var session
     let model: WikiCatalogModel
+    /// Members can write an entry; nil hides the row.
+    var onCreate: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
+            if let onCreate {
+                Button(action: onCreate) {
+                    HStack(spacing: 10) {
+                        Avatar(user: session.me, size: 30)
+                        Text("Write a wiki entry…").foregroundStyle(Theme.secondaryText)
+                        Spacer()
+                        Image(systemName: "book.pages").foregroundStyle(Theme.accent)
+                    }
+                    .padding(12)
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(PressableStyle())
+            }
             let folders = model.folders
             if !folders.isEmpty || model.catalog?.allEntries != nil {
                 VStack(spacing: 0) {
@@ -180,11 +196,22 @@ struct WikiCard: View {
 /// A wiki entry's details under its title: the property rows (text, dates, star/heart/coin
 /// ratings) and its keywords.
 struct WikiDetails: View {
-    let entry: Post
+    let props: [WikiProperty]
+    let keywords: [String]
+
+    init(entry: Post) {
+        props = entry.props
+        keywords = entry.keywords
+    }
+
+    init(props: [WikiProperty], keywords: [String]) {
+        self.props = props
+        self.keywords = keywords
+    }
 
     var body: some View {
-        let rows = entry.props.filter { !$0.title.isEmpty || !$0.value.isEmpty }
-        if !rows.isEmpty || !entry.keywords.isEmpty {
+        let rows = props.filter { !$0.title.isEmpty || !$0.value.isEmpty }
+        if !rows.isEmpty || !keywords.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 if !rows.isEmpty {
                     VStack(spacing: 0) {
@@ -204,9 +231,9 @@ struct WikiDetails: View {
                     }
                     .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
-                if !entry.keywords.isEmpty {
+                if !keywords.isEmpty {
                     FlowLayout(spacing: 6) {
-                        ForEach(entry.keywords, id: \.self) { word in
+                        ForEach(keywords, id: \.self) { word in
                             Text("#" + word)
                                 .font(.system(size: 13, weight: .semibold))
                                 .padding(.horizontal, 10)

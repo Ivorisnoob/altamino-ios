@@ -8,6 +8,7 @@ struct CommunityPageView: View {
     let joined: Bool
     let theme: CommunityTheme
     let compose: () -> Void
+    let composeWiki: () -> Void
 
     var body: some View {
         switch page {
@@ -19,7 +20,7 @@ struct CommunityPageView: View {
         case .leaderboards: LeaderboardsPage(board: home.leaderboard, theme: theme)
         case .guidelines: GuidelinesPage(home: home)
         case .myChats: MyChatsPage(ndcId: home.ndcId, joined: joined)
-        case .catalog: WikiCatalogSection(model: home.wiki).padding(.top, 12)
+        case .catalog: WikiCatalogSection(model: home.wiki, onCreate: joined ? composeWiki : nil).padding(.top, 12)
         case .other: EmptyView()
         }
     }

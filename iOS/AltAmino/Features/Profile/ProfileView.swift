@@ -53,6 +53,7 @@ private struct ProfileContent: View {
     @State private var reporting = false
     @State private var sharing: URL?
     @State private var copiedTick = 0
+    @State private var writingWiki = false
     @FocusState private var composing: Bool
 
     private var profile: UserProfile? { model.profile }
@@ -66,7 +67,7 @@ private struct ProfileContent: View {
                 about
                     .padding(.horizontal, 16)
                     .padding(.top, 18)
-                if !model.wikis.isEmpty {
+                if !model.wikis.isEmpty || (model.isMe && model.ndcId > 0) {
                     wikis.padding(.top, 22)
                 }
                 wall
@@ -376,19 +377,47 @@ private struct ProfileContent: View {
 
     private var wikis: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Wikis (\(model.wikis.count))")
-                .font(.system(size: 18, weight: .heavy))
-                .padding(.horizontal, 16)
+            HStack {
+                Text("Wikis (\(model.wikis.count))")
+                    .font(.system(size: 18, weight: .heavy))
+                Spacer()
+                if model.isMe {
+                    Button { writingWiki = true } label: {
+                        Label("New Entry", systemImage: "plus").font(.system(size: 14, weight: .semibold))
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            if model.wikis.isEmpty {
+                Text("Entries you write or save show up here.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.secondaryText)
+                    .padding(.horizontal, 16)
+            }
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 10) {
                     ForEach(model.wikis) { entry in
                         NavigationLink(value: PostRoute(post: entry)) { WikiCard(entry: entry).frame(width: 130) }
                             .buttonStyle(.plain)
+                            .contextMenu {
+                                // Saved entries can come off your Wikis; your own stay until deleted.
+                                if model.isMe, entry.author?.uid != model.uid {
+                                    Button(role: .destructive) { Task { await model.removeSavedWiki(entry) } } label: {
+                                        Label("Remove from My Wikis", systemImage: "star.slash")
+                                    }
+                                }
+                            }
                     }
                 }
                 .padding(.horizontal, 16)
             }
             .scrollIndicators(.hidden)
+        }
+        .sheet(isPresented: $writingWiki) {
+            ComposePostView(target: .wiki(ndcId: model.ndcId, onPublished: { entry in
+                Task { await model.reloadWikis() }
+                navigator.push(PostRoute(post: entry))
+            }), communityName: "this community")
         }
     }
 

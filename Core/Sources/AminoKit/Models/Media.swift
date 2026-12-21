@@ -26,4 +26,9 @@ public struct MediaItem: Sendable, Hashable, Decodable {
     }
 
     public var isImage: Bool { type == 100 }
+
+    /// The [type, url, caption, key] form the server takes in a mediaList.
+    public var json: JSONValue {
+        [.int(type), url.map { .string($0.absoluteString) } ?? .null, caption.map(JSONValue.string) ?? .null, key.map(JSONValue.string) ?? .null]
+    }
 }

@@ -9,6 +9,9 @@ public struct Draft: Codable, Sendable, Equatable {
     /// Keys of the pictures saved with it, in order.
     public var imageKeys: [String]
     public var savedAt: Date
+    /// Wiki drafts only: the detail rows and background colour.
+    public var wikiProps: [WikiProperty]?
+    public var backgroundColor: String?
 
     public init(title: String = "", text: String = "", imageKeys: [String] = [], savedAt: Date = .now) {
         self.title = title
@@ -20,11 +23,14 @@ public struct Draft: Codable, Sendable, Equatable {
     public var isEmpty: Bool {
         title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && imageKeys.isEmpty
+            && !(wikiProps ?? []).contains { !$0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            && backgroundColor == nil
     }
 }
 
 public enum Drafts {
     public static func post(ndcId: Int) -> String { "post-x\(ndcId)" }
+    public static func wiki(ndcId: Int) -> String { "wiki-x\(ndcId)" }
     public static func bio(ndcId: Int) -> String { "bio-x\(ndcId)" }
     public static func chat(ndcId: Int, threadId: String) -> String { "chat-x\(ndcId)-\(threadId)" }
 

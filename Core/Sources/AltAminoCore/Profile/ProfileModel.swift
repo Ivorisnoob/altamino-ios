@@ -76,6 +76,23 @@ public final class ProfileModel {
         }
     }
 
+    /// Takes an entry you saved off your Wikis tab (your own entries stay).
+    public func removeSavedWiki(_ entry: Post) async {
+        guard isMe, entry.author?.uid != uid else { return }
+        do {
+            try await session.client.unsaveWiki(ndcId: ndcId, itemId: entry.postId, uid: uid)
+            wikis.removeAll { $0.id == entry.id }
+        } catch {
+            actionError = .wrap(error)
+        }
+    }
+
+    /// Reads the Wikis tab again (after writing or saving an entry).
+    public func reloadWikis() async {
+        guard ndcId > 0, let entries = try? await session.client.userWikis(ndcId: ndcId, uid: uid) else { return }
+        wikis = entries
+    }
+
     public func loadMoreWall() async {
         guard canLoadMoreWall, !wallState.isLoading, !wall.isEmpty else { return }
         wallState = .loading

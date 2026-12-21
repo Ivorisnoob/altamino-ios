@@ -89,11 +89,17 @@ struct PostDetailView: View {
 
 private struct PostDetailContent: View {
     @Environment(AminoSession.self) private var session
+    @Environment(\.dismiss) private var dismiss
     let model: PostModel
     @State private var draft = ""
     @State private var isSending = false
     @State private var viewingImage: URL?
     @State private var showsProps = false
+    @State private var editing = false
+    @State private var confirmDelete = false
+    @State private var submitting = false
+    @State private var submitNote = ""
+    @State private var toast: String?
     @FocusState private var composing: Bool
 
     private var post: Post { model.post }
@@ -140,6 +146,7 @@ private struct PostDetailContent: View {
                     .buttonStyle(.plain)
                     .sensoryFeedback(.impact(weight: .light), trigger: post.isLiked)
                     Label("\(post.commentsCount)", systemImage: "bubble.right")
+                    if model.canToggleFavorite { favoriteButton }
                     Spacer(minLength: 0)
                     if post.tip.isTippable || post.tip.coins > 0 {
                         PropsButton(tip: post.tip) { showsProps = true }
@@ -169,10 +176,41 @@ private struct PostDetailContent: View {
             .padding(16)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(Theme.background)
+        .background {
+            if post.hasOwnBackground { WikiBackground(color: post.backgroundColor, image: post.backgroundImage) } else { Theme.background.ignoresSafeArea() }
+        }
         .navigationTitle(post.isWiki ? "Wiki" : "Post")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
+        .toolbar {
+            if model.isMine || model.canToggleFavorite {
+                ToolbarItem(placement: .topBarTrailing) { moreMenu }
+            }
+        }
+        .sheet(isPresented: $editing) {
+            ComposePostView(target: .edit(model), communityName: "")
+        }
+        .confirmationDialog(post.isWiki ? "Delete this entry?" : "Delete this post?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { Task { await model.delete() } }
+        } message: {
+            Text("It's removed for everyone. This can't be undone.")
+        }
+        .alert("Submit to Catalog", isPresented: $submitting) {
+            TextField("A note for the curators (optional)", text: $submitNote)
+            Button("Submit") {
+                Task {
+                    if await model.submitToCatalog(note: submitNote) {
+                        submitNote = ""
+                        toast = "Sent to the curators for review"
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Curators review it before it's added to the community's catalog.")
+        }
+        .onChange(of: model.isDeleted) { _, deleted in if deleted { dismiss() } }
+        .toast($toast)
         .safeAreaInset(edge: .bottom, spacing: 0) { composer }
         .task { await model.load() }
         .refreshable { await model.load() }
@@ -181,6 +219,46 @@ private struct PostDetailContent: View {
         .alert("Something went wrong", isPresented: Binding(get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(model.actionError?.message ?? "") }
+    }
+
+    /// Wiki only: on your Wikis tab or not.
+    private var favoriteButton: some View {
+        let saved = post.inMyFavorites == true
+        return Button {
+            Task {
+                await model.toggleFavorite()
+                if model.actionError == nil { toast = saved ? "Removed from your Wikis" : "Added to your Wikis" }
+            }
+        } label: {
+            Image(systemName: saved ? "star.fill" : "star")
+                .foregroundStyle(saved ? AnyShapeStyle(Theme.gold) : AnyShapeStyle(.white))
+                .symbolEffect(.bounce, value: saved)
+        }
+        .buttonStyle(.plain)
+        .disabled(model.isSavingFavorite)
+        .accessibilityLabel(saved ? "Remove from My Wikis" : "Add to My Wikis")
+        .sensoryFeedback(.impact(weight: .light), trigger: saved)
+    }
+
+    /// Your own post: edit, submit (wikis), delete. Someone's entry: save to your Wikis.
+    private var moreMenu: some View {
+        Menu {
+            if model.isMine {
+                Button { editing = true } label: { Label("Edit", systemImage: "pencil") }
+                if post.isWiki && !post.isCurated {
+                    Button { submitting = true } label: { Label("Submit to Catalog", systemImage: "books.vertical") }
+                }
+                Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
+            } else if model.canToggleFavorite {
+                let saved = post.inMyFavorites == true
+                Button { Task { await model.toggleFavorite() } } label: {
+                    Label(saved ? "Remove from My Wikis" : "Add to My Wikis", systemImage: saved ? "star.slash" : "star")
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .accessibilityLabel("More")
     }
 
     private var composer: some View {

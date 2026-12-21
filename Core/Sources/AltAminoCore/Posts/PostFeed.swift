@@ -87,12 +87,20 @@ public final class PostModel {
 
     /// Your own post: you can't give it props.
     public var isMine: Bool { post.author?.uid != nil && post.author?.uid == session.uid }
+    /// Set once the post is deleted, so its screen can close.
+    public private(set) var isDeleted = false
+    public private(set) var isSavingFavorite = false
+
+    /// Wiki only: whether you can add it to or take it off your Wikis. Your own entries are always
+    /// there; others' only once they're approved for the catalog.
+    public var canToggleFavorite: Bool { post.isWiki && !isMine && (post.isCurated || post.inMyFavorites == true) }
 
     public init(session: AminoSession, post: Post) {
         self.session = session
         self.post = post
     }
 
+    /// The newest copy (for the lists that showed the old one).
     public func load() async {
         async let fresh = try? session.client.post(ndcId: post.ndcId, id: post.postId, kind: post.kind)
         await loadComments()
@@ -146,6 +154,52 @@ public final class PostModel {
             tippersState = .loaded
         } catch {
             tippersState = .failed(.wrap(error))
+        }
+    }
+
+    /// Wiki only: adds it to your Wikis, or takes it off.
+    public func toggleFavorite() async {
+        guard canToggleFavorite, let uid = session.uid, !isSavingFavorite else { return }
+        isSavingFavorite = true
+        defer { isSavingFavorite = false }
+        let saving = post.inMyFavorites != true
+        do {
+            if saving {
+                try await session.client.saveWiki(ndcId: post.ndcId, itemId: post.postId, uid: uid)
+            } else {
+                try await session.client.unsaveWiki(ndcId: post.ndcId, itemId: post.postId, uid: uid)
+            }
+            post.inMyFavorites = saving
+        } catch {
+            actionError = .wrap(error)
+        }
+    }
+
+    /// Wiki only: asks the curators to add your entry to the catalog.
+    public func submitToCatalog(note: String) async -> Bool {
+        do {
+            try await session.client.submitWikiToCatalog(ndcId: post.ndcId, itemId: post.postId, message: note)
+            return true
+        } catch {
+            actionError = .wrap(error)
+            return false
+        }
+    }
+
+    /// Saves your edits. Throws so the editor can say why and stay open.
+    public func edit(title: String, content: String, keeping: [MediaItem], images: [PostImage], wiki: WikiStyle?) async throws {
+        let favorite = post.inMyFavorites
+        var saved = try await session.client.editPost(post, title: title, content: content, keeping: keeping, images: images, wiki: wiki)
+        saved.inMyFavorites = favorite
+        post = saved
+    }
+
+    public func delete() async {
+        do {
+            try await session.client.deletePost(post)
+            isDeleted = true
+        } catch {
+            actionError = .wrap(error)
         }
     }
 

@@ -163,7 +163,9 @@ struct CommunityDrawer: View {
     private var profileCard: some View {
         let me = home.me ?? session.me
         let streak = me?.checkInStreak ?? 0
-        let checkedIn = inbox.hasCheckedIn(home.ndcId)
+        let checkIns = inbox.checkIns
+        let checkedIn = checkIns.hasCheckedIn(home.ndcId)
+        let canDraw = checkedIn && checkIns.luckyDraw == .available
         // This week's check-ins: the streak's place in its current run of seven.
         let filled = streak == 0 ? 0 : (streak % 7 == 0 ? 7 : streak % 7)
         return VStack(spacing: 8) {
@@ -192,25 +194,37 @@ struct CommunityDrawer: View {
             .padding(.horizontal, 8)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Check-in streak \(streak) days")
-            Button {
-                isCheckingIn = true
-                Task {
-                    if await inbox.checkIn(home.ndcId) { await home.loadMe() }
-                    isCheckingIn = false
+            if canDraw {
+                Button { checkIns.offerLuckyDraw(ndcId: home.ndcId) } label: {
+                    Label("Lucky Draw", systemImage: "gift.fill")
+                        .font(.system(size: 14, weight: .heavy))
+                        .foregroundStyle(.black)
+                        .frame(maxWidth: .infinity, minHeight: 34)
+                        .background(Theme.gold, in: Capsule())
                 }
-            } label: {
-                ZStack {
-                    Text(checkedIn ? "Checked In Today" : "Check In").opacity(isCheckingIn ? 0 : 1)
-                    if isCheckingIn { ProgressView().tint(.white) }
+                .buttonStyle(PressableStyle())
+            } else {
+                Button {
+                    isCheckingIn = true
+                    Task {
+                        if await checkIns.checkIn(home.ndcId) { await home.loadMe() }
+                        isCheckingIn = false
+                    }
+                } label: {
+                    ZStack {
+                        Text(checkedIn ? "Checked In Today" : "Check In").opacity(isCheckingIn ? 0 : 1)
+                        if isCheckingIn { ProgressView().tint(.white) }
+                    }
+                    .font(.system(size: 14, weight: .heavy))
+                    .foregroundStyle(checkedIn ? .white.opacity(0.7) : .black)
+                    .frame(maxWidth: .infinity, minHeight: 34)
+                    .background(checkedIn ? AnyShapeStyle(.white.opacity(0.12)) : AnyShapeStyle(Theme.accent), in: Capsule())
                 }
-                .font(.system(size: 14, weight: .heavy))
-                .foregroundStyle(checkedIn ? .white.opacity(0.7) : .black)
-                .frame(maxWidth: .infinity, minHeight: 34)
-                .background(checkedIn ? AnyShapeStyle(.white.opacity(0.12)) : AnyShapeStyle(Theme.accent), in: Capsule())
+                .buttonStyle(PressableStyle())
+                .disabled(checkedIn || isCheckingIn)
             }
-            .buttonStyle(PressableStyle())
-            .disabled(checkedIn || isCheckingIn)
         }
+        .task(id: checkedIn) { if checkedIn { await checkIns.refreshLuckyDraw(ndcId: home.ndcId) } }
         .padding(14)
         .frame(maxWidth: .infinity)
         .background(.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
