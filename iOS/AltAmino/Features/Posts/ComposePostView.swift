@@ -78,9 +78,9 @@ struct ComposePostView: View {
     private var screenTitle: String {
         switch (isEditing, isWiki) {
         case (false, false): "New Post"
-        case (false, true): "New Wiki Entry"
+        case (false, true): "New Wiki"
         case (true, false): "Edit Post"
-        case (true, true): "Edit Entry"
+        case (true, true): "Edit Wiki"
         }
     }
 
@@ -117,7 +117,7 @@ struct ComposePostView: View {
                     }
 
                     if !isEditing {
-                        Text(isWiki ? "Your entry goes on your profile's Wikis in \(communityName). Submit it to the catalog from its ⋯ menu."
+                        Text(isWiki ? "Your wiki goes on your profile in \(communityName). To get it into the community's catalog, use Submit to Catalog in its ⋯ menu."
                                     : "Posting to \(communityName)")
                             .font(.footnote)
                             .foregroundStyle(Theme.tertiaryText)
@@ -144,7 +144,7 @@ struct ComposePostView: View {
                     }
                 }
             }
-            .confirmationDialog(isWiki ? "Keep this entry as a draft?" : "Keep this post as a draft?", isPresented: $confirmClose, titleVisibility: .visible) {
+            .confirmationDialog(isWiki ? "Keep this wiki as a draft?" : "Keep this post as a draft?", isPresented: $confirmClose, titleVisibility: .visible) {
                 Button("Keep Draft") { saveDraft(); dismiss() }
                 Button("Delete Draft", role: .destructive) { if let draftKey { Drafts.delete(draftKey) }; dismiss() }
             } message: {
@@ -176,7 +176,7 @@ struct ComposePostView: View {
 
     private var writing: some View {
         VStack(alignment: .leading, spacing: 14) {
-            TextField(isWiki ? "Entry name" : "Title", text: $title, axis: .vertical)
+            TextField(isWiki ? "Wiki name" : "Title", text: $title, axis: .vertical)
                 .font(.system(size: 24, weight: .heavy))
                 .focused($titleFocused)
                 .submitLabel(.next)

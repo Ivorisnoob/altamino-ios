@@ -224,7 +224,14 @@ struct CommunityDrawer: View {
                 .disabled(checkedIn || isCheckingIn)
             }
         }
-        .task(id: checkedIn) { if checkedIn { await checkIns.refreshLuckyDraw(ndcId: home.ndcId) } }
+        .task(id: checkedIn) {
+            if checkedIn {
+                await checkIns.refreshLuckyDraw(ndcId: home.ndcId)
+            } else {
+                // Maybe checked in elsewhere (another device, or a lost answer).
+                await checkIns.sync([home.community], force: true)
+            }
+        }
         .padding(14)
         .frame(maxWidth: .infinity)
         .background(.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 16, style: .continuous))

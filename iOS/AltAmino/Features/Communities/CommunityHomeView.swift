@@ -122,7 +122,7 @@ struct CommunityHomeView: View {
         // The + in the bar: what to write.
         .confirmationDialog("Create", isPresented: $choosingCompose) {
             Button("Blog Post") { composing = .post }
-            Button("Wiki Entry") { composing = .wiki }
+            Button("Wiki") { composing = .wiki }
         }
     }
 

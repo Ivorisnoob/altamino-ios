@@ -190,7 +190,7 @@ private struct PostDetailContent: View {
         .sheet(isPresented: $editing) {
             ComposePostView(target: .edit(model), communityName: "")
         }
-        .confirmationDialog(post.isWiki ? "Delete this entry?" : "Delete this post?", isPresented: $confirmDelete, titleVisibility: .visible) {
+        .confirmationDialog(post.isWiki ? "Delete this wiki?" : "Delete this post?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { Task { await model.delete() } }
         } message: {
             Text("It's removed for everyone. This can't be undone.")

@@ -35,6 +35,9 @@ public final class DailyCheckIn {
     public var offer: Offer?
 
     @ObservationIgnored private let session: AminoSession
+    @ObservationIgnored private var lastSync: Date?
+    /// The UTC day the state above belongs to.
+    @ObservationIgnored private var day = DailyCheckIn.today()
 
     init(session: AminoSession) {
         self.session = session
@@ -42,15 +45,16 @@ public final class DailyCheckIn {
         if UserDefaults.standard.string(forKey: Self.playedKey) == Self.today() { luckyDraw = .played }
     }
 
-    public func hasCheckedIn(_ ndcId: Int) -> Bool { checkedInToday.contains(ndcId) }
+    public func hasCheckedIn(_ ndcId: Int) -> Bool { day == Self.today() && checkedInToday.contains(ndcId) }
 
     public func remaining(in communities: [Community]) -> [Community] {
-        communities.filter { !checkedInToday.contains($0.ndcId) }
+        communities.filter { !hasCheckedIn($0.ndcId) }
     }
 
     /// Checks in to one community. True when you're checked in there today.
     @discardableResult
     public func checkIn(_ ndcId: Int) async -> Bool {
+        rollOverIfNeeded()
         guard !checkedInToday.contains(ndcId) else { return true }
         do {
             let result = try await session.client.checkIn(ndcId: ndcId)
@@ -61,36 +65,78 @@ public final class DailyCheckIn {
             }
             return true
         } catch {
+            DebugLog.log("checkin", "x\(ndcId) failed: \(error)")
+            // The answer may have been lost after the server recorded it.
+            if let status = try? await session.client.checkInStatus(ndcId: ndcId), status.hasCheckedInToday {
+                markCheckedIn([ndcId])
+                return true
+            }
             return false
         }
     }
 
-    /// Checks in to every community not yet checked in today.
-    public func checkInToAll(_ communities: [Community]) async {
-        guard !isCheckingIn else { return }
+    /// Checks in to every community not yet checked in today, with the server's bulk check-in,
+    /// which says for each one whether it's done. Returns how many failed.
+    @discardableResult
+    public func checkInToAll(_ communities: [Community]) async -> Int {
+        guard !isCheckingIn else { return 0 }
         isCheckingIn = true
         defer { isCheckingIn = false }
-        let client = session.client
-        var done: [Int] = []
-        var results: [CheckInResult] = []
-        await withTaskGroup(of: (Int, CheckInResult?, Bool).self) { group in
-            for community in remaining(in: communities) {
-                group.addTask {
-                    do {
-                        return (community.ndcId, try await client.checkIn(ndcId: community.ndcId), true)
-                    } catch {
-                        return (community.ndcId, nil, false)
-                    }
+        rollOverIfNeeded()
+        do {
+            let result = try await session.client.checkInToAll()
+            let done = result.items.filter { $0.status == .claimed || $0.status == .already }
+            markCheckedIn(done.map(\.ndcId))
+            let failed = result.items.filter { $0.status == .failed }.count
+            DebugLog.log("checkin", "all: \(result.items.count) communities, \(done.count) done, \(failed) failed, +\(result.coins) coins")
+            if result.coins > 0 { await session.refreshWallet() }
+            // The bulk answer doesn't cover the Lucky Draw; ask one community that's checked in.
+            let claimed = done.filter { $0.status == .claimed }
+            if let first = done.first, luckyDraw != .played {
+                luckyDraw = .unknown
+                await refreshLuckyDraw(ndcId: first.ndcId)
+                if luckyDraw == .available, !claimed.isEmpty {
+                    offer = Offer(ndcId: first.ndcId, communities: claimed.count, coins: result.coins, reputation: result.reputation,
+                                  streak: claimed.count == 1 ? claimed[0].streak : nil)
                 }
             }
-            for await (ndcId, result, ok) in group where ok {
-                done.append(ndcId)
-                if let result { results.append(result) }
+            lastSync = .now
+            return failed
+        } catch {
+            DebugLog.log("checkin", "all failed: \(error)")
+            // It may still have gone through; read back what the server has.
+            await sync(communities, force: true)
+            return remaining(in: communities).count
+        }
+    }
+
+    /// Reads today's check-ins from the server for communities this device hasn't seen checked in
+    /// (another device, the website, or an answer lost on the way back). At most every few minutes.
+    public func sync(_ communities: [Community], force: Bool = false) async {
+        rollOverIfNeeded()
+        if !force, let lastSync, Date.now.timeIntervalSince(lastSync) < 180 { return }
+        let unknown = remaining(in: communities)
+        let probe = unknown.isEmpty && luckyDraw == .unknown ? communities.first.map { [$0] } ?? [] : unknown
+        guard !probe.isEmpty else { return }
+        lastSync = .now
+        let client = session.client
+        let statuses = await withTaskGroup(of: (Int, CheckInStatus?).self) { group in
+            for community in probe {
+                group.addTask { (community.ndcId, try? await client.checkInStatus(ndcId: community.ndcId)) }
+            }
+            var out: [(Int, CheckInStatus)] = []
+            for await (ndcId, status) in group { if let status { out.append((ndcId, status)) } }
+            return out
+        }
+        markCheckedIn(statuses.filter { $0.1.hasCheckedInToday }.map(\.0))
+        // Every answer carries the account's Lucky Draw state; it only counts once you've checked in.
+        if luckyDraw == .unknown, let any = statuses.first(where: { $0.1.hasCheckedInToday })?.1 {
+            switch any.canPlayLuckyDraw {
+            case true?: luckyDraw = .available
+            case false?: markPlayed()
+            case nil: break
             }
         }
-        markCheckedIn(done)
-        apply(results)
-        if results.contains(where: { $0.claimedCoins > 0 }) { await session.refreshWallet() }
     }
 
     /// Asks the server about today's Lucky Draw, when this device doesn't know yet.
@@ -125,6 +171,17 @@ public final class DailyCheckIn {
     }
 
     // MARK: State
+
+    /// A new UTC day: yesterday's check-ins and draw no longer count.
+    private func rollOverIfNeeded() {
+        let now = Self.today()
+        guard now != day else { return }
+        day = now
+        checkedInToday = []
+        luckyDraw = .unknown
+        offer = nil
+        lastSync = nil
+    }
 
     private func apply(_ results: [CheckInResult]) {
         guard !results.isEmpty else { return }

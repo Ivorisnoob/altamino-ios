@@ -383,13 +383,13 @@ private struct ProfileContent: View {
                 Spacer()
                 if model.isMe {
                     Button { writingWiki = true } label: {
-                        Label("New Entry", systemImage: "plus").font(.system(size: 14, weight: .semibold))
+                        Label("New Wiki", systemImage: "plus").font(.system(size: 14, weight: .semibold))
                     }
                 }
             }
             .padding(.horizontal, 16)
             if model.wikis.isEmpty {
-                Text("Entries you write or save show up here.")
+                Text("Wikis you write or save show up here.")
                     .font(.subheadline)
                     .foregroundStyle(Theme.secondaryText)
                     .padding(.horizontal, 16)

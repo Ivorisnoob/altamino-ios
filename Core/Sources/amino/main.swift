@@ -188,6 +188,21 @@ func line(_ message: ChatMessage) -> String {
             print("• \(w.postId)  \(w.title)  by \(w.author?.nickname ?? "?")  ♥\(w.likes)  props \(w.props.map { "\($0.title)=\($0.value)(\($0.kind))" })  keywords \(w.keywords)  cover \(w.cover != nil)")
         }
 
+    case "checkin":
+        // amino checkin <ndcId>: checks in (already checked in today = nothing happens)
+        do {
+            let r = try await client.checkIn(ndcId: intArg(0, "ndcId"))
+            print(r.map { "checked in: +\($0.claimedCoins) coins, +\($0.reputation) rep, streak \($0.streak), lucky draw \($0.canPlayLuckyDraw.map(String.init) ?? "?")" } ?? "already checked in today")
+        } catch {
+            print("ERROR \(error)")
+        }
+
+    case "checkin-all":
+        // amino checkin-all: the server's bulk check-in (checks in everywhere not done today)
+        let r = try await client.checkInToAll()
+        print("+\(r.coins) coins, +\(r.reputation) rep, remaining \(r.remaining)")
+        for i in r.items { print("  x\(i.ndcId) \(i.status) streak \(i.streak)") }
+
     case "checkin-status":
         // amino checkin-status <ndcId>: today's check-in and Lucky Draw state (read-only)
         let s = try await client.checkInStatus(ndcId: intArg(0, "ndcId"))

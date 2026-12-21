@@ -21,7 +21,7 @@ struct WikiCatalogSection: View {
                 Button(action: onCreate) {
                     HStack(spacing: 10) {
                         Avatar(user: session.me, size: 30)
-                        Text("Write a wiki entry…").foregroundStyle(Theme.secondaryText)
+                        Text("Write a wiki…").foregroundStyle(Theme.secondaryText)
                         Spacer()
                         Image(systemName: "book.pages").foregroundStyle(Theme.accent)
                     }
@@ -78,7 +78,7 @@ struct WikiFolderView: View {
                     .buttonStyle(.plain)
                     .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
-                if let model { WikiGrid(folder: model, empty: "No entries in this folder yet.") }
+                if let model { WikiGrid(folder: model, empty: "No wikis in this folder yet.") }
             }
             .padding(16)
         }
