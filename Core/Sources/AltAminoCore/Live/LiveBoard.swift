@@ -15,6 +15,8 @@ public final class LiveBoard {
         public var members: [LiveMember] = []
         /// People waiting for a host to let them speak.
         public var speakRequests: [UserProfile] = []
+        /// A screening room's playlist, once known.
+        public var playlist: ScreeningPlaylist?
 
         public var isLive: Bool { kind != .none }
         public var speakers: [LiveMember] { members.filter { $0.role == .speaker } }
@@ -139,6 +141,8 @@ public final class LiveBoard {
             status = Status()
         case .speakRequests(_, let people):
             status.speakRequests = people
+        case .playlist(_, let playlist):
+            status.playlist = playlist
         case .movedToListeners, .speakApproved:
             return
         }
@@ -153,6 +157,13 @@ public final class LiveBoard {
         } else {
             status.members[index].role = role
         }
+        statuses[threadId] = status
+    }
+
+    /// A screening room's playlist from a fetch, or as this app just set it.
+    public func setPlaylist(_ playlist: ScreeningPlaylist?, threadId: String) {
+        guard var status = statuses[threadId], status.playlist != playlist else { return }
+        status.playlist = playlist
         statuses[threadId] = status
     }
 

@@ -19,6 +19,10 @@ final class LiveMedia {
         case canPublish(Bool)
         /// Someone's audio arrived (their volume should be applied).
         case audioArrived(identity: String)
+        /// Someone started or stopped showing a screen (a screening room's video). Read `screen`.
+        case screenChanged
+        /// A screening room's presenter said where they are (about twice a second).
+        case beat(identity: String, ScreeningBeat)
     }
 
     /// AltAmino's media server (the ios-xp tweak's default; rtc.altamino.top doesn't answer).
@@ -44,6 +48,67 @@ final class LiveMedia {
     var remoteIdentities: [String] { room?.remoteParticipants.values.compactMap { $0.identity?.stringValue } ?? [] }
     /// Your mic's level right now (0...1).
     var localLevel: Float { room?.localParticipant.audioLevel ?? 0 }
+
+    /// The screen someone in the room is showing (a screening room's video), and whose it is.
+    var screen: (identity: String, track: VideoTrack)? {
+        guard let room else { return nil }
+        for participant in room.remoteParticipants.values {
+            guard let identity = participant.identity?.stringValue else { continue }
+            let publications = participant.videoTracks.compactMap { $0 as? RemoteTrackPublication }
+            // Amino's presenters publish a screen share named "screen-room"; take any video.
+            let best = publications.first { $0.source == .screenShareVideo } ?? publications.first
+            if let track = best?.track as? VideoTrack { return (identity, track) }
+        }
+        return nil
+    }
+
+    // MARK: - Presenting a screen (screening rooms)
+
+    private var screenPublication: LocalTrackPublication?
+
+    /// Starts sending a screen as Amino's presenters do: a screen share named "screen-room".
+    /// Feed it frames through the returned capturer.
+    func publishScreen() async throws -> BufferCapturer {
+        guard let room, room.connectionState == .connected else {
+            throw AminoError(.network(.notConnectedToInternet), message: "Not connected to the screening room.")
+        }
+        if let track = screenPublication?.track as? LocalVideoTrack, let capturer = track.capturer as? BufferCapturer {
+            return capturer
+        }
+        let track = await LocalVideoTrack.createBufferTrack(
+            name: "screen-room", source: .screenShareVideo,
+            options: BufferCaptureOptions(dimensions: .h720_169, fps: 30)
+        )
+        let options = VideoPublishOptions(
+            name: "screen-room",
+            screenShareEncoding: VideoEncoding(maxBitrate: 2_000_000, maxFps: 30),
+            simulcast: false,
+            preferredCodec: .vp8,
+            degradationPreference: .maintainResolution
+        )
+        screenPublication = try await room.localParticipant.publish(videoTrack: track, options: options)
+        guard let capturer = track.capturer as? BufferCapturer else {
+            throw AminoError(.decoding, message: "Couldn't start the video.")
+        }
+        return capturer
+    }
+
+    func unpublishScreen() async {
+        guard let publication = screenPublication else { return }
+        screenPublication = nil
+        try? await room?.localParticipant.unpublish(publication: publication)
+    }
+
+    /// Tells the room where the screening is (presenters, about twice a second).
+    func send(_ beat: ScreeningBeat) async {
+        guard let room, room.connectionState == .connected else { return }
+        try? await room.localParticipant.publish(data: beat.data, options: DataPublishOptions(reliable: false))
+    }
+
+    /// Sound the room hears besides your voice (a screening's video), as 0...1.
+    func setSharedSoundVolume(_ volume: Float) {
+        AudioManager.shared.mixer.appVolume = volume
+    }
 
     /// Sound from the loudspeaker (true) or the earpiece.
     var prefersSpeaker: Bool {
@@ -103,6 +168,7 @@ final class LiveMedia {
         let old = room
         room = nil
         observer = nil
+        screenPublication = nil
         await old?.disconnect()
     }
 
@@ -188,15 +254,30 @@ private final class Observer: RoomDelegate, @unchecked Sendable {
 
     func room(_ room: Room, participantDidDisconnect participant: RemoteParticipant) {
         forward?(.mics(Self.mics(in: room)))
+        forward?(.screenChanged)
     }
 
     func room(_ room: Room, participant: RemoteParticipant, didSubscribeTrack publication: RemoteTrackPublication) {
+        if publication.kind == .video {
+            forward?(.screenChanged)
+            return
+        }
         if let identity = participant.identity?.stringValue { forward?(.audioArrived(identity: identity)) }
         forward?(.mics(Self.mics(in: room)))
     }
 
+    func room(_ room: Room, participant: RemoteParticipant, didUnsubscribeTrack publication: RemoteTrackPublication) {
+        if publication.kind == .video { forward?(.screenChanged) }
+    }
+
     func room(_ room: Room, participant: RemoteParticipant, didUnpublishTrack publication: RemoteTrackPublication) {
+        if publication.kind == .video { forward?(.screenChanged) }
         forward?(.mics(Self.mics(in: room)))
+    }
+
+    func room(_ room: Room, participant: RemoteParticipant?, didReceiveData data: Data, forTopic topic: String, encryptionType: EncryptionType) {
+        guard let identity = participant?.identity?.stringValue, let beat = ScreeningBeat(data: data) else { return }
+        forward?(.beat(identity: identity, beat))
     }
 
     func room(_ room: Room, participant: LocalParticipant, didPublishTrack publication: LocalTrackPublication) {

@@ -198,6 +198,39 @@ func line(_ message: ChatMessage) -> String {
             print("ERROR \(error)")
         }
 
+    case "playlist":
+        // amino playlist <ndcId> <threadId>: a running screening room's playlist, raw (read-only)
+        let ndcId = intArg(0, "ndcId"), threadId = arg(1, "threadId")
+        await session.start()
+        for _ in 0..<100 where session.realtimeState != .online { try await Task.sleep(for: .milliseconds(100)) }
+        await session.realtime.enterThread(ndcId: ndcId, threadId: threadId)
+        do {
+            let playlist = try await session.realtime.screeningPlaylist(ndcId: ndcId, threadId: threadId)
+            print("status \(playlist.status), current \(playlist.currentIndex.map(String.init) ?? "-"), \(playlist.items.count) items")
+            for (index, item) in playlist.items.enumerated() {
+                let mark = index == playlist.currentIndex ? "▶" : (item.isDone ? "✓" : " ")
+                print("\(mark) \(item.kind) \(Int(item.duration))s  \(item.title)  \(item.author ?? "")  \(item.youtubeId ?? "")")
+            }
+        } catch {
+            print("ERROR \(error)")
+        }
+        await session.realtime.leaveThread(ndcId: ndcId, threadId: threadId)
+
+    case "youtube":
+        // amino youtube <link or id>: the server's copy of a YouTube video for screening rooms
+        guard let videoId = ScreeningItem.youtubeId(in: arg(0, "link")) else { fail("not a YouTube link") }
+        for attempt in 1...20 {
+            let video = try await client.youTubeVideo(id: videoId)
+            print("\(attempt): \(video)")
+            if case .pending = video { try await Task.sleep(for: .seconds(3)) } else { break }
+        }
+
+    case "live-now":
+        // amino live-now: live chats across communities, with their kind (read-only)
+        for chat in try await client.liveNow(size: 50) {
+            print("\(chat.thread.liveKind)  x\(chat.thread.ndcId) \(chat.thread.threadId)  \(chat.thread.title ?? "?")  \(chat.community?.name ?? "")  \(chat.thread.membersCount) members")
+        }
+
     case "checkin-all":
         // amino checkin-all: the server's bulk check-in (checks in everywhere not done today)
         let r = try await client.checkInToAll()

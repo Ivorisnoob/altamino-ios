@@ -60,6 +60,19 @@ extension RealtimeConnection {
         )
     }
 
+    /// A screening room's playlist (t 122 → t 119). Fails while the chat has no screening with
+    /// someone presenting, or for people who aren't in the chat.
+    public func screeningPlaylist(ndcId: Int, threadId: String) async throws -> ScreeningPlaylist {
+        let reply = try await request(type: 122, payload: ["ndcId": .int(ndcId), "threadId": .string(threadId)])
+        return ScreeningPlaylist(json: reply["playlist"] ?? .object([:]))
+    }
+
+    /// Organizers: replaces a screening room's playlist (t 120 → t 121). Everyone else in the
+    /// room is sent it (t 119).
+    public func setScreeningPlaylist(_ playlist: ScreeningPlaylist, ndcId: Int, threadId: String) async throws {
+        _ = try await request(type: 120, payload: ["ndcId": .int(ndcId), "threadId": .string(threadId), "playlist": playlist.json])
+    }
+
     /// Keeps your seat in a live session (the server forgets members silent for 90 s).
     @discardableResult
     public func heartbeat() async -> Bool {

@@ -4,6 +4,7 @@ import SwiftUI
 
 @main
 struct AltAminoApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var session = AminoSession()
 
     var body: some Scene {
@@ -23,6 +24,7 @@ struct RootView: View {
     @State private var inbox: ChatInbox?
     @State private var store: StoreModel?
     @State private var live: LiveCenter?
+    @State private var pictureInPicture = ScreeningPictureInPicture()
 
     var body: some View {
         Group {
@@ -36,6 +38,7 @@ struct RootView: View {
                         .environment(inbox)
                         .environment(store)
                         .environment(live)
+                        .environment(pictureInPicture)
                         .transition(.opacity)
                 } else {
                     Theme.background.ignoresSafeArea()

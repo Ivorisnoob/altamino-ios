@@ -7,6 +7,16 @@ public enum LiveKind: Int, Sendable, Hashable {
     case avatar = 3
     case video = 4
     case screening = 5
+
+    /// What people call it: "voice chat", "screening room".
+    public var name: String {
+        switch self {
+        case .screening: "screening room"
+        case .video: "video chat"
+        case .avatar: "avatar chat"
+        default: "voice chat"
+        }
+    }
 }
 
 /// Where someone is in a chat's live session (the server's joinRole).
@@ -99,11 +109,14 @@ public enum LiveEvent: Sendable {
     case speakApproved(threadId: String)
     /// Who's waiting to speak (t 131).
     case speakRequests(threadId: String, [UserProfile])
+    /// A screening room's playlist changed (t 119). The one who changed it isn't told.
+    case playlist(threadId: String, ScreeningPlaylist)
 
     public var threadId: String {
         switch self {
         case .members(let id, _), .memberJoined(let id, _), .memberLeft(let id, _), .kindChanged(let id, _),
-             .ended(let id, _), .movedToListeners(let id), .speakApproved(let id), .speakRequests(let id, _):
+             .ended(let id, _), .movedToListeners(let id), .speakApproved(let id), .speakRequests(let id, _),
+             .playlist(let id, _):
             id
         }
     }
@@ -122,6 +135,7 @@ public enum LiveEvent: Sendable {
         case 128: return .movedToListeners(threadId: threadId)
         case 130: return .speakApproved(threadId: threadId)
         case 131: return .speakRequests(threadId: threadId, o.userProfileList?.items ?? [])
+        case 119: return o.playlist.map { .playlist(threadId: threadId, ScreeningPlaylist(json: $0)) }
         default: return nil
         }
     }
@@ -136,6 +150,7 @@ public enum LiveEvent: Sendable {
             let status: Int?
             let reason: Int?
             let userProfileList: LossyArray<UserProfile>?
+            let playlist: JSONValue?
 
             init(from decoder: Decoder) throws {
                 let c = try decoder.container(keyedBy: AnyKey.self)
@@ -146,6 +161,7 @@ public enum LiveEvent: Sendable {
                 status = c.int("status")
                 reason = c.int("reason")
                 userProfileList = c.value("userProfileList")
+                playlist = c.value("playlist")
             }
         }
     }

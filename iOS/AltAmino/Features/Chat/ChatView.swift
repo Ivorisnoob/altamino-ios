@@ -389,8 +389,14 @@ private struct ChatContent: View {
                 if isLive {
                     // Amino's stage: host, everyone in the voice chat, and the seats. The seats
                     // fold away while you type so the keyboard leaves room for the messages.
-                    LiveStageView(room: room, thread: thread, showsSeats: !inputFocused) { livePerson = $0 }
-                        .transition(.move(edge: .top).combined(with: .opacity))
+                    Group {
+                        if room.live.kind == .screening {
+                            ScreeningStage(room: room, thread: thread, isCompact: inputFocused) { livePerson = $0 }
+                        } else {
+                            LiveStageView(room: room, thread: thread, showsSeats: !inputFocused) { livePerson = $0 }
+                        }
+                    }
+                    .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
             // One solid backing for the header and the stage, so messages scrolling under them

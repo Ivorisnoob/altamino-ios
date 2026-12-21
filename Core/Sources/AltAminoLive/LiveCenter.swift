@@ -72,13 +72,14 @@ public final class LiveCenter {
         await call.leave()
     }
 
-    /// Starts or joins, telling the user through `notice` when it fails.
-    public func enter(_ thread: ChatThread, starting: Bool) async {
+    /// Starts (a voice chat or screening room) or joins, telling the user through `notice` when
+    /// it fails.
+    public func enter(_ thread: ChatThread, starting: Bool, kind: LiveKind = .voice) async {
         guard !isJoining else { return }
         isJoining = true
         defer { isJoining = false }
         do {
-            if starting { try await start(.voice, in: thread) } else { try await join(thread) }
+            if starting { try await start(kind, in: thread) } else { try await join(thread) }
         } catch {
             notice = AminoError.wrap(error).message
         }

@@ -33,6 +33,23 @@ public enum JSONValue: Sendable, Hashable {
         if case .array(let a) = self { return a }
         return nil
     }
+
+    public var double: Double? {
+        switch self {
+        case .double(let d): return d
+        case .int(let i): return Double(i)
+        case .string(let s): return Double(s)
+        default: return nil
+        }
+    }
+
+    public var bool: Bool? {
+        switch self {
+        case .bool(let b): return b
+        case .int(let i): return i != 0
+        default: return nil
+        }
+    }
 }
 
 extension JSONValue: Codable {

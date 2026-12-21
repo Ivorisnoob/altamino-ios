@@ -96,7 +96,7 @@ struct LiveBarControls: View {
                 .frame(width: 30, height: 38)
                 .contentShape(Rectangle())
         }
-        .accessibilityLabel("Voice chat options")
+        .accessibilityLabel("\(room.live.kind.name.capitalized) options")
     }
 
     // MARK: - Buttons
@@ -122,7 +122,7 @@ struct LiveBarControls: View {
         .buttonStyle(PressableStyle())
         .disabled(live.isJoining || room.thread == nil)
         .animation(.snappy, value: isJoiningHere)
-        .accessibilityLabel("Join the voice chat")
+        .accessibilityLabel("Join the \(room.live.kind.name)")
     }
 
     private func micButton(_ call: LiveCall) -> some View {
@@ -184,13 +184,26 @@ struct LiveBarControls: View {
                 .background(Theme.unreadRed, in: Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Leave the stage")
-        .confirmationDialog("Leave the stage?", isPresented: $confirmLeave, titleVisibility: .visible) {
-            Button("Leave the Stage", role: .destructive) { Task { await call.leaveStage() } }
-            if call.isOrganizer {
-                Button("End for Everyone", role: .destructive) { Task { await call.endForEveryone() } }
+        .accessibilityLabel(call.screening?.isPresenting == true ? "Stop hosting" : "Leave the stage")
+        .confirmationDialog(call.screening?.isPresenting == true ? "Stop hosting?" : "Leave the stage?",
+                            isPresented: $confirmLeave, titleVisibility: .visible) {
+            if call.screening?.isPresenting == true {
+                // The screening plays from your phone: stepping down would leave it blank.
+                if call.isOrganizer {
+                    Button("End the Screening", role: .destructive) { Task { await call.endForEveryone() } }
+                }
+                Button("Leave", role: .destructive) { Task { await call.leave() } }
+            } else {
+                Button("Leave the Stage", role: .destructive) { Task { await call.leaveStage() } }
+                if call.isOrganizer {
+                    Button("End for Everyone", role: .destructive) { Task { await call.endForEveryone() } }
+                }
             }
             Button("Cancel", role: .cancel) {}
+        } message: {
+            if call.screening?.isPresenting == true {
+                Text("The video plays from your phone, so it stops for everyone when you leave.")
+            }
         }
     }
 

@@ -35,19 +35,22 @@ struct GoLivePill: View {
                 .padding(.leading, 14)
                 .padding(.top, 6)
                 .transition(.scale(scale: 0.8, anchor: .leading).combined(with: .opacity))
-                .accessibilityLabel("Start a voice chat")
+                .accessibilityLabel("Go live")
             }
         }
         .animation(.snappy, value: room.live.isLive)
         .confirmationDialog("Go Live", isPresented: $choosing, titleVisibility: .visible) {
-            Button("Start a Voice Chat") {
-                guard let thread = room.thread ?? thread else { return }
-                Task { await live.enter(thread, starting: true) }
-            }
+            Button("Start a Voice Chat") { start(.voice) }
+            Button("Start a Screening Room") { start(.screening) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Everyone in this chat can join and listen.")
+            Text("Voice chats are for talking. In a screening room you play videos and music for everyone to watch together.")
         }
+    }
+
+    private func start(_ kind: LiveKind) {
+        guard let thread = room.thread ?? thread else { return }
+        Task { await live.enter(thread, starting: true, kind: kind) }
     }
 }
 

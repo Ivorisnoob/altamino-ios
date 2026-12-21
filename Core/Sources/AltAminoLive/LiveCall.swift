@@ -53,7 +53,7 @@ public final class LiveCall {
         didSet {
             micVolume = min(max(micVolume, 0), 1)
             LivePreferences.micVolume = micVolume
-            media.micVolume = Float(micVolume)
+            applyMicVolume()
         }
     }
 
@@ -72,6 +72,8 @@ public final class LiveCall {
     public var canSpeakFreely: Bool { canTakeStage && (isOrganizer || !thread.speakersNeedApproval) }
     /// Your mic's level right now (0...1), for a meter. Read it on a timer while one is shown.
     public var micLevel: Float { media.localLevel }
+    /// The screening room, when this session is one.
+    public private(set) var screening: ScreeningRoom?
 
     private func tell(_ message: String) {
         onNotice?(message)
@@ -99,6 +101,14 @@ public final class LiveCall {
         volumes = LivePreferences.volumes
         micVolume = LivePreferences.micVolume
         media.onEvent = { [weak self] event in self?.handle(event) }
+        if kind == .screening {
+            let screening = ScreeningRoom(session: session, media: media, ndcId: ndcId, threadId: threadId) { [weak self] message in
+                self?.tell(message)
+            }
+            screening.isMicOn = { [weak self] in self?.isMicOn ?? false }
+            screening.uidForIdentity = { [weak self] identity in self?.uid(forIdentity: identity) }
+            self.screening = screening
+        }
     }
 
     // MARK: - Starting and leaving
@@ -125,7 +135,22 @@ public final class LiveCall {
             try stillWanted()
             startHeartbeat()
             phase = .live
-            if start { await setMic(true) }
+            if let screening {
+                if start {
+                    // The sound of what's shown goes out with your voice, so the mic is
+                    // needed even while you're muted.
+                    if !(await LiveAudio.requestMicrophone()) {
+                        tell("Allow the microphone in Settings so the room can hear what you show.")
+                    }
+                    await screening.startPresenting()
+                    await applyMic()
+                } else {
+                    screening.screenChanged()
+                    Task { await screening.joined() }
+                }
+            } else if start {
+                await setMic(true)
+            }
         } catch {
             // Also when left while still connecting (closing the chat while listening starts):
             // undo whatever got through, so the server doesn't keep a seat for us.
@@ -176,9 +201,13 @@ public final class LiveCall {
 
     private func applyMic() async {
         let on = wantsMic && role == .speaker
+        // A presenter's mic stays open (silent while muted): the sound of what they show goes
+        // out through it.
+        let presenting = screening?.isPresenting == true && role == .speaker
         do {
-            try await media.setMicrophone(on)
-            if on { media.prefersSpeaker = prefersSpeaker }
+            try await media.setMicrophone(on || presenting)
+            if on || presenting { media.prefersSpeaker = prefersSpeaker }
+            applyMicVolume()
             isMicOn = on && media.canPublish
         } catch {
             isMicOn = false
@@ -266,6 +295,11 @@ public final class LiveCall {
         }
     }
 
+    private func applyMicVolume() {
+        let presentingMuted = screening?.isPresenting == true && !wantsMic
+        media.micVolume = presentingMuted ? 0 : Float(micVolume)
+    }
+
     // MARK: - Your volume choices
 
     public func volume(for uid: String) -> Double { volumes[uid] ?? 1 }
@@ -321,7 +355,7 @@ public final class LiveCall {
                 attempt += 1
             }
         }
-        media.micVolume = Float(micVolume)
+        applyMicVolume()
         media.prefersSpeaker = prefersSpeaker
         DebugLog.log("live", "media connected as \(media.localIdentity ?? "?"), canPublish \(media.canPublish), \(media.remoteIdentities.count) others")
         applyVolumes()
@@ -342,6 +376,7 @@ public final class LiveCall {
     private func tearDown(signalling: Bool) async {
         heartbeat?.cancel()
         recovery?.cancel()
+        screening?.stop()
         wantsMic = false
         isMicOn = false
         await media.disconnect()
@@ -374,7 +409,7 @@ public final class LiveCall {
                 DebugLog.log("live", "ended by the server")
                 Task {
                     await tearDown(signalling: false)
-                    finish("The voice chat ended.")
+                    finish("The \(kind.name) ended.")
                 }
             case .movedToListeners:
                 role = .listener
@@ -432,6 +467,10 @@ public final class LiveCall {
         case .canPublish(let can):
             DebugLog.log("live", "canPublish \(can)")
             if can { Task { await applyMic() } } else { isMicOn = false }
+        case .screenChanged:
+            screening?.screenChanged()
+        case .beat(let identity, let beat):
+            screening?.received(beat, identity: identity)
         case .audioArrived(let identity):
             DebugLog.log("live", "audio from \(identity) (\(uid(forIdentity: identity).map { String($0.prefix(8)) } ?? "unknown"))")
             if let uid = uid(forIdentity: identity) {
@@ -453,6 +492,7 @@ public final class LiveCall {
                     try await self.connectMedia(attempts: 1)
                     self.phase = .live
                     await self.applyMic()
+                    await self.screening?.mediaReconnected()
                     self.recovery = nil
                     return
                 } catch {

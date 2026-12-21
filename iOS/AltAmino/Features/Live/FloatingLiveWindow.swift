@@ -14,14 +14,20 @@ struct FloatingLiveWindow: View {
     @State private var drag: CGSize = .zero
     @State private var isDragging = false
 
-    static let size = CGSize(width: 96, height: 128)
+    static let voiceSize = CGSize(width: 96, height: 128)
+    /// A screening room shrinks to a little player instead.
+    static let screeningSize = CGSize(width: 192, height: 108)
+    private var size: CGSize { call.screening == nil ? Self.voiceSize : Self.screeningSize }
 
     var body: some View {
         GeometryReader { proxy in
             let bounds = proxy.size
-            let x = onLeft ? 10 : bounds.width - Self.size.width - 10
-            let top = min(max(bounds.height * y, 60), bounds.height - Self.size.height - 90)
-            window
+            let size = self.size
+            let x = onLeft ? 10 : bounds.width - size.width - 10
+            let top = min(max(bounds.height * y, 60), bounds.height - size.height - 90)
+            Group {
+                if call.screening != nil { miniPlayer } else { window }
+            }
                 .offset(x: x + drag.width, y: top + drag.height)
                 .gesture(
                     DragGesture(minimumDistance: 4)
@@ -30,7 +36,7 @@ struct FloatingLiveWindow: View {
                             drag = value.translation
                         }
                         .onEnded { value in
-                            let endX = x + value.predictedEndTranslation.width + Self.size.width / 2
+                            let endX = x + value.predictedEndTranslation.width + size.width / 2
                             let endY = top + value.translation.height
                             withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
                                 onLeft = endX < bounds.width / 2
@@ -42,6 +48,48 @@ struct FloatingLiveWindow: View {
                 )
         }
         .transition(.scale(scale: 0.6).combined(with: .opacity))
+    }
+
+    /// The screening, still playing, small: tap to go back, ✕ to leave.
+    private var miniPlayer: some View {
+        ZStack(alignment: .topTrailing) {
+            ScreeningPlayerView(status: call.status, call: call, style: .mini)
+                .frame(width: Self.screeningSize.width, height: Self.screeningSize.height)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(0.25), lineWidth: 1))
+                .overlay(alignment: .bottomLeading) {
+                    HStack(spacing: 4) {
+                        LiveDot()
+                        Text("\(call.status.members.count)").font(.system(size: 11, weight: .bold).monospacedDigit())
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 6)
+                    .frame(height: 20)
+                    .background(.black.opacity(0.5), in: Capsule())
+                    .padding(6)
+                }
+                .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
+                .contentShape(Rectangle())
+                .onTapGesture { if !isDragging { onOpen() } }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Screening room, \(call.status.members.count) watching")
+                .accessibilityHint("Opens the chat")
+                .accessibilityAddTraits(.isButton)
+
+            Button { Task { await call.leave() } } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .black))
+                    .foregroundStyle(.white)
+                    .frame(width: 22, height: 22)
+                    .background(.black.opacity(0.55), in: Circle())
+                    .padding(5)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Leave the screening room")
+        }
+        .scaleEffect(isDragging ? 1.04 : 1)
+        .animation(.snappy, value: isDragging)
     }
 
     private var window: some View {
@@ -72,7 +120,7 @@ struct FloatingLiveWindow: View {
             }
             .padding(.top, 20)
             .padding(.bottom, 8)
-            .frame(width: Self.size.width, height: Self.size.height)
+            .frame(width: Self.voiceSize.width, height: Self.voiceSize.height)
             .background(Color.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.85), lineWidth: 1))
             .shadow(color: .black.opacity(0.4), radius: 8, y: 3)
